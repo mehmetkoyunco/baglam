@@ -93,6 +93,27 @@ describe("EntryCard", () => {
 });
 
 describe("Records", () => {
+  it("keeps the open editor and its baseline when a live update changes the page", async () => {
+    const row = entry({ status: "approved" });
+    const arriving = entry({ status: "approved" });
+    const records = vi.fn<Api["records"]>().mockResolvedValueOnce({ items: [row], total: 1 })
+      .mockResolvedValue({ items: [arriving], total: 2 });
+    const api = fakeApi([row], { records });
+    const view = (refresh: number) => <I18nProvider lang="en">
+      <Records api={api} project="p" refresh={refresh} onChanged={() => {}} />
+    </I18nProvider>;
+    const panel = render(view(0));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const input = screen.getByLabelText("Content") as HTMLTextAreaElement;
+    fireEvent.input(input, { target: { value: "local draft" } });
+    panel.rerender(view(1));
+    await screen.findByText(arriving.title);
+    expect(screen.getByLabelText("Content")).toBe(input);
+    expect(input.value).toBe("local draft");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.edit).toHaveBeenCalledWith(row.id, { body: "local draft" },
+      { force: false, base: expect.objectContaining({ body: row.body }) }));
+  });
   it("offers custom source agents even when absent from the visible page", async () => {
     const records = vi.fn<Api["records"]>().mockResolvedValue({ items: [], total: 0 });
     const recordAgents = vi.fn(async () => ["human:owner"]);
@@ -113,7 +134,7 @@ describe("Records", () => {
     fireEvent.input(screen.getByLabelText(/^Target agents.* 1$/), { target: { value: "custom:owner" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(api.edit).toHaveBeenCalledWith(row.id,
-      expect.objectContaining({ tags: ["a,b", "ops"], audience: ["custom:owner"] }), { force: false }));
+      { tags: ["a,b", "ops"], audience: ["custom:owner"] }, { force: false, base: expect.objectContaining({ tags: ["a,b"] }) }));
     fireEvent.click(await screen.findByRole("button", { name: "Retire" }));
     fireEvent.input(screen.getByLabelText("Decision note (optional)"), { target: { value: "  outdated  " } });
     fireEvent.click(screen.getByRole("button", { name: "Retire" }));
@@ -153,6 +174,40 @@ describe("Records", () => {
 });
 
 describe("Inbox", () => {
+  it("keeps selection and a draft by ID on refresh and resolves a conflict only after review", async () => {
+    const first = entry();
+    const target = entry();
+    const last = entry();
+    const latest = { ...target, body: "remote edit", title: "remote title" };
+    const pending = vi.fn<Api["pending"]>().mockResolvedValueOnce([first, target, last]).mockResolvedValue([latest, last]);
+    const edit = vi.fn<Api["edit"]>()
+      .mockRejectedValueOnce(new ApiError(409, "changed", { conflicts: ["body", "title"], current: latest }))
+      .mockResolvedValue(latest);
+    const api = fakeApi([], { pending, edit });
+    const view = (refresh: number) => <I18nProvider lang="en">
+      <Inbox api={api} project="p" refresh={refresh} onChanged={() => {}} />
+    </I18nProvider>;
+    const panel = render(view(0));
+    fireEvent.click((await screen.findAllByRole("button", { name: "Edit & approve" }))[1]);
+    const input = screen.getByLabelText("Content") as HTMLTextAreaElement;
+    fireEvent.input(input, { target: { value: "my draft" } });
+    panel.rerender(view(1));
+    await screen.findByText("remote title");
+    expect(screen.getByLabelText("Content")).toBe(input);
+    expect(input.value).toBe("my draft");
+    expect(input.closest("article")?.getAttribute("aria-current")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Save & approve" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("remote edit");
+    expect(input.value).toBe("my draft");
+    expect(edit).toHaveBeenCalledWith(target.id, { body: "my draft" }, { approve: true, base: expect.objectContaining({ body: target.body }) });
+    fireEvent.click(screen.getByRole("button", { name: "Continue with my draft" }));
+    expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe(latest.title);
+    expect(edit).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Save & approve" }));
+    await waitFor(() => expect(edit).toHaveBeenLastCalledWith(target.id, { body: "my draft" },
+      { approve: true, base: expect.objectContaining({ body: latest.body, title: latest.title }) }));
+  });
   it("approves the selected record with its own optional note", async () => {
     const rows = [entry(), entry()];
     const api = fakeApi(rows);
@@ -242,7 +297,7 @@ describe("Inbox", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Save & approve" }));
     expect(await screen.findByText(/AWS access key \(AKIA…\)/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save anyway" }));
-    await waitFor(() => expect(edit).toHaveBeenLastCalledWith(items[0].id, expect.any(Object), { approve: true, force: true }));
+    await waitFor(() => expect(edit).toHaveBeenLastCalledWith(items[0].id, {}, { approve: true, force: true, base: expect.any(Object) }));
   });
 
   it("changing the text after a secret warning brings back the normal save", async () => {
@@ -262,7 +317,7 @@ describe("Inbox", () => {
     await screen.findByRole("button", { name: "Save anyway" });
     fireEvent.input(screen.getByLabelText("Content"), { target: { value: "clean text" } });
     fireEvent.click(await screen.findByRole("button", { name: "Save & approve" }));
-    await waitFor(() => expect(edit).toHaveBeenLastCalledWith(items[0].id, expect.objectContaining({ body: "clean text" }), { approve: true }));
+    await waitFor(() => expect(edit).toHaveBeenLastCalledWith(items[0].id, { body: "clean text" }, { approve: true, base: expect.any(Object) }));
   });
 
   it("a proposal decided elsewhere shows a translated message and leaves the list", async () => {

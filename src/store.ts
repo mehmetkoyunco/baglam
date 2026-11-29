@@ -340,23 +340,22 @@ export class ContextStore {
 
 
   /** Change a pending or active record. Only humans call this (CLI/panel); agents cannot. */
-  edit(id: string, patch: EntryPatch, by: string): Entry {
-    this.transaction(() => this.editRow(id, patch, by, ["proposed", "approved"]));
-    return this.get(id)!;
+  edit(id: string, patch: EntryPatch, by: string, check?: (current: Entry) => void): Entry {
+    return this.transaction(() => this.editRow(id, patch, by, ["proposed", "approved"], check));
   }
 
   /** Edit a pending proposal and approve it in one transaction: both happen, or neither. */
-  editAndApprove(id: string, patch: EntryPatch, by: string): Entry {
+  editAndApprove(id: string, patch: EntryPatch, by: string, check?: (current: Entry) => void): Entry {
     const now = this.clock();
-    this.transaction(() => {
-      const e = this.editRow(id, patch, by, ["proposed"]);
+    return this.transaction(() => {
+      const e = this.editRow(id, patch, by, ["proposed"], check);
       this.approveRow(e, by, undefined, false, now);
+      return this.get(id)!;
     });
-    return this.get(id)!;
   }
 
   /** Inside a transaction. Returns the entry as it is after the edit. */
-  private editRow(id: string, patch: EntryPatch, by: string, allowed: Status[]): Entry {
+  private editRow(id: string, patch: EntryPatch, by: string, allowed: Status[], check?: (current: Entry) => void): Entry {
     const e = this.get(id);
     if (!e) throw new Error(`unknown entry ${id}`);
     if (!allowed.includes(e.status)) {
@@ -366,6 +365,7 @@ export class ContextStore {
           : `cannot edit entry ${id} (status: ${e.status})`,
       );
     }
+    check?.(e);
     // Fields left undefined mean "unchanged", never "clear".
     const given = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as EntryPatch;
     const next = validate({ ...e, rationale: e.rationale ?? undefined, ...given });

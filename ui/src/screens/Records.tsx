@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Api, RecordQuery } from "../api";
 import { ApiError } from "../api";
-import { KINDS, KNOWN_AGENTS, type Entry, type EntryPatch, type HistoryEvent, type SecretFinding } from "../types";
+import { KINDS, KNOWN_AGENTS, type Entry, type HistoryEvent, type SecretFinding } from "../types";
 import { historyLabel, relativeTime, useI18n } from "../i18n";
 import { useToast } from "../toast";
 import { EntryCard } from "../components/EntryCard";
@@ -19,13 +19,13 @@ export function Records(props: { api: Api; project: string | undefined; refresh:
   const [status, setStatus] = useState<RecordQuery["status"]>("active");
   const [agent, setAgent] = useState("");
   const [agents, setAgents] = useState<string[]>([]);
-  const [retiring, setRetiring] = useState<{ id: string; note: string } | null>(null);
+  const [retiring, setRetiring] = useState<{ entry: Entry; note: string } | null>(null);
   const [items, setItems] = useState<Entry[] | null>(null);
   const [total, setTotal] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
   const [history, setHistory] = useState<{ id: string; events: HistoryEvent[] } | null>(null);
   const latest = useRef(0);
-  const [editing, setEditing] = useState<{ id: string; secrets?: SecretFinding[] } | null>(null);
+  const [editing, setEditing] = useState<{ entry: Entry; secrets?: SecretFinding[] } | null>(null);
   const [busy, setBusy] = useState(false);
 
   useLayoutEffect(() => {
@@ -60,6 +60,12 @@ export function Records(props: { api: Api; project: string | undefined; refresh:
 
   useLayoutEffect(() => {
     setItems(null);
+    setEditing(null);
+    setRetiring(null);
+    setOpen(null);
+  }, [props.project, q, kind, status, agent]);
+
+  useLayoutEffect(() => {
     const timer = setTimeout(() => load(0), q ? 200 : 0);
     return () => { clearTimeout(timer); latest.current++; };
   }, [props.project, props.refresh, q, kind, status, agent]);
@@ -84,14 +90,18 @@ export function Records(props: { api: Api; project: string | undefined; refresh:
       props.onChanged();
 
     } catch (err) {
+      if (err instanceof ApiError && err.data.conflicts) throw err;
       if (err instanceof ApiError && err.status === 409 && Array.isArray(err.data.secrets) && editing) {
-        setEditing({ id: editing.id, secrets: err.data.secrets as SecretFinding[] });
+        setEditing((active) => active?.entry.id === editing.entry.id ? { ...active, secrets: err.data.secrets as SecretFinding[] } : active);
       } else toast(t("toast.error", { msg: (err as Error).message }), "error");
     } finally {
       setBusy(false);
     }
   }
 
+  // A refresh fetches page one. Keep an open form mounted even if its row moved to a later page.
+  const pinned = editing?.entry ?? retiring?.entry;
+  const visible = items && pinned && !items.some((e) => e.id === pinned.id) ? [...items, pinned] : items;
   return (
     <section>
       <div class="screen-head">
@@ -135,9 +145,9 @@ export function Records(props: { api: Api; project: string | undefined; refresh:
         </select>
       </div>
 
-      {items === null ? (
+      {visible === null ? (
         <p class="muted">{t("loading")}</p>
-      ) : items.length === 0 ? (
+      ) : visible.length === 0 ? (
         <div class="empty small-empty">
           <FlowMark />
           <p class="muted">{t("records.empty")}</p>
@@ -146,25 +156,25 @@ export function Records(props: { api: Api; project: string | undefined; refresh:
         <>
           <p class="muted small">{t("records.count", { n: total })}</p>
           <div class="list">
-            {items.map((e) => (
+            {visible.map((e) => (
               <EntryCard key={e.id} entry={e}>
-                {editing?.id === e.id ? (
+                {editing?.entry.id === e.id ? (
                   <EditForm
                     entry={e}
                     busy={busy}
                     secrets={editing.secrets}
                     submitLabel={t("action.save")}
-                    onSubmit={(patch: EntryPatch, force) => run(() => props.api.edit(e.id, patch, { force }), t("toast.saved"))}
+                    onSubmit={(patch, force, base) => run(() => props.api.edit(e.id, patch, { force, base }), t("toast.saved"))}
                     onCancel={() => setEditing(null)}
                   />
-                ) : retiring?.id === e.id ? (
+                ) : retiring?.entry.id === e.id ? (
                   <form class="reject" onSubmit={(ev) => {
                     ev.preventDefault();
                     run(() => props.api.retire(e.id, retiring.note.trim() || undefined), t("toast.retired"));
                   }}>
                     <label class="field">{t("field.note")}
                       <input autoFocus value={retiring.note} maxLength={1000}
-                        onInput={(ev) => setRetiring({ id: e.id, note: ev.currentTarget.value })} />
+                        onInput={(ev) => setRetiring({ entry: e, note: ev.currentTarget.value })} />
                     </label>
                     <div class="actions">
                       <button class="btn btn-danger" disabled={busy}>{t("action.retire")}</button>
@@ -177,12 +187,12 @@ export function Records(props: { api: Api; project: string | undefined; refresh:
                       {open === e.id ? t("action.hide") : t("action.details")}
                     </button>
                     {(e.status === "approved" || e.status === "proposed") && (
-                      <button class="btn btn-quiet" onClick={() => { setRetiring(null); setEditing({ id: e.id }); }}>
+                      <button class="btn btn-quiet" disabled={busy} onClick={() => { setRetiring(null); setEditing({ entry: e }); }}>
                         {t("action.edit")}
                       </button>
                     )}
                     {e.status === "approved" && (
-                      <button class="btn btn-quiet" disabled={busy} onClick={() => { setEditing(null); setRetiring({ id: e.id, note: "" }); }}>
+                      <button class="btn btn-quiet" disabled={busy} onClick={() => { setEditing(null); setRetiring({ entry: e, note: "" }); }}>
                         {t("action.retire")}
                       </button>
                     )}
@@ -203,7 +213,7 @@ export function Records(props: { api: Api; project: string | undefined; refresh:
               </EntryCard>
             ))}
           </div>
-          {items.length < total && (
+          {items && items.length < total && (
             <button class="btn more" onClick={() => load(items.length)}>
               {t("action.loadMore")}
             </button>

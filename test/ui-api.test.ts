@@ -104,6 +104,41 @@ describe("panel API", () => {
     expect(typeof h.store.editAndApprove).toBe("function");
   });
 
+  it.each(["approve", "reject"] as const)("refuses an old edit-and-approve after a concurrent %s", async (decision) => {
+    const row = propose();
+    h.store[decision](row.id, "cli", "first decision");
+    const decided = h.store.get(row.id);
+    const history = h.store.history(row.id);
+    const result = await h.call("POST", `/api/entries/${row.id}/edit`, {
+      approve: true, base: row, patch: { body: "old editor's edit" },
+    });
+    expect(result.status).toBe(409);
+    expect(h.store.get(row.id)).toEqual(decided);
+    expect(h.store.history(row.id)).toEqual(history);
+  });
+
+  it("merges independent edits and rejects stale writes without partial history or approval", async () => {
+    const base = propose();
+    const path = `/api/entries/${base.id}/edit`;
+    h.store.edit(base.id, { body: "new body" }, "another editor");
+    expect((await h.call("POST", path, { base, patch: { tags: ["ops"] } })).status).toBe(200);
+    const before = h.store.get(base.id);
+    expect(before).toMatchObject({ body: "new body", tags: ["ops"] });
+    const history = h.store.history(base.id);
+    const staleReview = await h.call("POST", path, { base, patch: {}, approve: true });
+    expect(staleReview.status).toBe(409);
+    expect(staleReview.json.conflicts).toEqual(expect.arrayContaining(["body", "tags"]));
+    for (const opts of [{}, { approve: true }, { force: true }]) {
+      const response = await h.call("POST", path, { base, patch: { title: "new title", body: "lost update" }, ...opts });
+      expect(response.status).toBe(409);
+      expect(response.json.conflicts).toContain("body");
+      expect(response.json.current.body).toBe("new body");
+    }
+    expect((await h.call("POST", path, { patch: { body: "old client" } })).status).toBe(428);
+    expect(h.store.get(base.id)).toEqual(before);
+    expect(h.store.history(base.id)).toEqual(history);
+  });
+
   it("unknown entry is a 404", async () => {
     expect((await h.call("POST", "/api/entries/cnope/approve", {})).status).toBe(404);
   });
@@ -117,7 +152,7 @@ describe("panel API", () => {
     const ok = await h.call("POST", `/api/entries/${a.id}/edit`, { patch: { body: "Use pnpm 9" }, approve: true });
     expect(ok.status).toBe(200);
     expect(h.store.get(a.id)).toMatchObject({ body: "Use pnpm 9", status: "approved" });
-    const forced = await h.call("POST", `/api/entries/${a.id}/edit`, { patch: { body: `key ${AWS}` }, force: true });
+    const forced = await h.call("POST", `/api/entries/${a.id}/edit`, { base: ok.json, patch: { body: `key ${AWS}` }, force: true });
     expect(forced.status).toBe(200);
   });
 

@@ -47,7 +47,7 @@ export const api = {
   pending: (project?: string) => call<{ items: PendingEntry[] }>("GET", `/api/pending${qs({ project })}`).then((r) => r.items),
   approve: (id: string, note?: string) => call<Entry>("POST", `/api/entries/${id}/approve`, { note }),
   reject: (id: string, note?: string) => call<Entry>("POST", `/api/entries/${id}/reject`, { note }),
-  edit: (id: string, patch: EntryPatch, opts: { approve?: boolean; force?: boolean } = {}) =>
+  edit: (id: string, patch: EntryPatch, opts: { base: Required<EntryPatch>; approve?: boolean; force?: boolean }) =>
     call<Entry>("POST", `/api/entries/${id}/edit`, { patch, ...opts }),
   retire: (id: string, note?: string) => call<Entry>("POST", `/api/entries/${id}/retire`, { note }),
   approveAll: (ids: string[]) => call<{ approved: number; skipped: number }>("POST", "/api/approve-all", { ids }),

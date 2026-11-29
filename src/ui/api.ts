@@ -131,22 +131,28 @@ export function panelApi(ctx: PanelContext): Route[] {
     route("POST", "/api/entries/:id/edit", ({ params, body }) => {
       const b = obj(body);
       const patch = patchOf(b.patch);
-      const current = store.get(params.id);
-      if (!current) throw new HttpError(404, `unknown entry ${params.id}`);
-      const merged = {
-        title: patch.title ?? current.title,
-        body: patch.body ?? current.body,
-        rationale: patch.rationale ?? current.rationale,
-        tags: patch.tags ?? current.tags,
-        audience: patch.audience ?? current.audience,
+      const base = patchOf(b.base);
+      // Check the reviewed values and scan the merged content under the same write lock as the edit.
+      const check = (current: Entry) => {
+        const fields = Object.keys(patch) as (keyof EntryPatch)[];
+        const checked = fields.filter((key) => b.approve === true || b.force === true || patch[key] !== undefined);
+        // Older panels have no baseline. Their first edit is safe only while the record is unedited.
+        if (b.base !== undefined || current.editedAt !== null) {
+          if (checked.some((key) => base[key] === undefined)) {
+            throw new HttpError(428, "Reopen the editor to load the current record.");
+          }
+          const conflicts = checked.filter((key) => JSON.stringify(base[key]) !== JSON.stringify(current[key] ?? ""));
+          if (conflicts.length) throw new HttpError(409, "Record changed while editing.", { conflicts, current });
+        }
+        const changes = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
+        const secrets = scanEntryFields({ ...current, ...changes });
+        if (secrets.length && b.force !== true) {
+          throw new HttpError(409, "This looks like it contains a secret. Confirm to save it anyway.", { secrets });
+        }
       };
-      const secrets = scanEntryFields(merged);
-      if (secrets.length && b.force !== true) {
-        throw new HttpError(409, "This looks like it contains a secret. Confirm to save it anyway.", { secrets });
-      }
-      return b.approve === true && current.status === "proposed"
-        ? store.editAndApprove(params.id, patch, user)
-        : store.edit(params.id, patch, user);
+      return b.approve === true
+        ? store.editAndApprove(params.id, patch, user, check)
+        : store.edit(params.id, patch, user, check);
     }),
 
     route("POST", "/api/entries/:id/retire", ({ params, body }) =>

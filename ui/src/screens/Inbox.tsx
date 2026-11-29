@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Api } from "../api";
 import { ApiError } from "../api";
-import type { EntryPatch, PendingEntry, SecretFinding } from "../types";
+import type { PendingEntry, SecretFinding } from "../types";
 import { useI18n } from "../i18n";
 import { useToast } from "../toast";
 import { EntryCard } from "../components/EntryCard";
 import { EditForm } from "../components/EditForm";
 import { FlowMark } from "../components/FlowMark";
 
-type Mode = { kind: "idle" } | { kind: "edit"; secrets?: SecretFinding[] } | { kind: "approve" | "reject"; id: string; note: string };
+type Mode = { kind: "idle" } | { kind: "edit"; id: string; secrets?: SecretFinding[] } | { kind: "approve" | "reject"; id: string; note: string };
 
 const typingIn = (el: EventTarget | null) =>
   el instanceof HTMLElement && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
@@ -17,7 +17,7 @@ export function Inbox(props: { api: Api; project: string | undefined; refresh: n
   const { t } = useI18n();
   const toast = useToast();
   const [items, setItems] = useState<PendingEntry[] | null>(null);
-  const [selected, setSelected] = useState(0);
+  const [selectedId, setSelectedId] = useState<string>();
   const [mode, setMode] = useState<Mode>({ kind: "idle" });
   const [busy, setBusy] = useState(false);
   const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -29,7 +29,7 @@ export function Inbox(props: { api: Api; project: string | undefined; refresh: n
       .then((list) => {
         if (!live) return;
         setItems(list);
-        setSelected((s) => Math.min(s, Math.max(0, list.length - 1)));
+        setSelectedId((id) => list.some((e) => e.id === id) ? id : list[0]?.id);
       })
       .catch((err: Error) => toast(t("toast.error", { msg: err.message }), "error"));
     return () => {
@@ -37,6 +37,7 @@ export function Inbox(props: { api: Api; project: string | undefined; refresh: n
     };
   }, [props.project, props.refresh]);
 
+  const selected = Math.max(0, items?.findIndex((e) => e.id === selectedId) ?? 0);
   const current = items?.[selected];
 
   useEffect(() => {
@@ -44,22 +45,24 @@ export function Inbox(props: { api: Api; project: string | undefined; refresh: n
   }, [current?.id, mode]);
 
   async function act(fn: () => Promise<unknown>, done: string, id = current?.id) {
+    const dismissDecided = () => {
+      setMode((active) => "id" in active && active.id === id ? { kind: "idle" } : active);
+      setItems((list) => list?.filter((e) => e.id !== id) ?? null);
+      props.onChanged();
+    };
     setBusy(true);
     try {
       await fn();
       toast(done);
-      setMode({ kind: "idle" });
-      setItems((list) => list?.filter((e) => e.id !== id) ?? null);
-      props.onChanged();
+      dismissDecided();
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409 && Array.isArray(err.data.secrets)) {
-        setMode({ kind: "edit", secrets: err.data.secrets as SecretFinding[] });
+      if (err instanceof ApiError && err.data.conflicts) throw err;
+      if (id && err instanceof ApiError && err.status === 409 && Array.isArray(err.data.secrets)) {
+        setMode((active) => active.kind === "edit" && active.id === id ? { ...active, secrets: err.data.secrets as SecretFinding[] } : active);
       } else if (err instanceof ApiError && (err.status === 409 || err.status === 404)) {
         // The CLI, another panel or an agent's trust rule got there first.
         toast(t("toast.decidedElsewhere"));
-        setMode({ kind: "idle" });
-        setItems((list) => list?.filter((e) => e.id !== id) ?? null);
-        props.onChanged();
+        dismissDecided();
       } else {
         toast(t("toast.error", { msg: (err as Error).message }), "error");
       }
@@ -68,13 +71,10 @@ export function Inbox(props: { api: Api; project: string | undefined; refresh: n
     }
   }
 
-  const saveEdit = (patch: EntryPatch, force: boolean) =>
-    current && act(() => props.api.edit(current.id, patch, force ? { approve: true, force: true } : { approve: true }), t("toast.approved"));
-
   // Keys can arrive faster than re-renders, so the handler reads live state from a ref
   // (a stale closure would approve the wrong card).
-  const live = useRef({ items, selected, mode, busy, act, t });
-  live.current = { items, selected, mode, busy, act, t };
+  const live = useRef({ items, mode, busy, act, t });
+  live.current = { items, mode, busy, act, t };
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
 
@@ -91,14 +91,14 @@ export function Inbox(props: { api: Api; project: string | undefined; refresh: n
       if (!list?.length) return;
       const move = (to: number) => {
         selectedRef.current = Math.max(0, Math.min(to, list.length - 1));
-        setSelected(selectedRef.current);
+        setSelectedId(list[selectedRef.current].id);
       };
       if (ev.key === "j" || ev.key === "ArrowDown") move(selectedRef.current + 1);
       else if (ev.key === "k" || ev.key === "ArrowUp") move(selectedRef.current - 1);
       else if (ev.key === "a") {
         const target = list[selectedRef.current];
         if (target) s.act(() => props.api.approve(target.id, undefined), s.t("toast.approved"), target.id);
-      } else if (ev.key === "e") setMode({ kind: "edit" });
+      } else if (ev.key === "e") setMode({ kind: "edit", id: list[selectedRef.current].id });
       else if (ev.key === "r") setMode({ kind: "reject", id: list[selectedRef.current].id, note: "" });
       else return;
       ev.preventDefault();
@@ -165,18 +165,18 @@ export function Inbox(props: { api: Api; project: string | undefined; refresh: n
                   selected={i === selected}
                   onSelect={() => {
                     if (i !== selected) {
-                      setSelected(i);
+                      setSelectedId(e.id);
                       setMode({ kind: "idle" });
                     }
                   }}
                 >
-                  {i === selected && mode.kind === "edit" ? (
+                  {i === selected && mode.kind === "edit" && mode.id === e.id ? (
                     <EditForm
                       entry={e}
                       busy={busy}
                       secrets={mode.secrets}
                       submitLabel={t("action.saveApprove")}
-                      onSubmit={saveEdit}
+                      onSubmit={(patch, force, base) => act(() => props.api.edit(e.id, patch, { approve: true, base, ...(force && { force }) }), t("toast.approved"), e.id)}
                       onCancel={() => setMode({ kind: "idle" })}
                     />
                   ) : i === selected && "note" in mode && mode.id === e.id ? (
@@ -208,21 +208,21 @@ export function Inbox(props: { api: Api; project: string | undefined; refresh: n
                         class="btn btn-primary"
                         disabled={busy}
                         onClick={() => {
-                          setSelected(i);
+                          setSelectedId(e.id);
                           act(() => props.api.approve(e.id, undefined), t("toast.approved"), e.id);
                         }}
                       >
                         {t("action.approve")}
                       </button>
                       <button class="btn btn-quiet" disabled={busy} onClick={() => {
-                        setSelected(i);
+                        setSelectedId(e.id);
                         setMode({ kind: "approve", id: e.id, note: "" });
                       }}>{t("action.approveWithNote")}</button>
                       <button
                         class="btn"
                         onClick={() => {
-                          setSelected(i);
-                          setMode({ kind: "edit" });
+                          setSelectedId(e.id);
+                          setMode({ kind: "edit", id: e.id });
                         }}
                       >
                         {t("action.editApprove")}
@@ -230,7 +230,7 @@ export function Inbox(props: { api: Api; project: string | undefined; refresh: n
                       <button
                         class="btn btn-quiet"
                         onClick={() => {
-                          setSelected(i);
+                          setSelectedId(e.id);
                           setMode({ kind: "reject", id: e.id, note: "" });
                         }}
                       >

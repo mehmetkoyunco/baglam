@@ -22,6 +22,8 @@ const en = {
   "keys.hint": "Shortcuts: j / k move · a approve · e edit · r reject",
 
   "action.approve": "Approve",
+  "edit.conflict": "This record changed. Review the saved values below before continuing with your draft.",
+  "edit.continueDraft": "Continue with my draft",
   "action.approveWithNote": "Approve with note",
   "field.note": "Decision note (optional)",
   "field.tags": "Tags",
@@ -222,6 +224,8 @@ const tr: Record<Key, string> = {
   "keys.hint": "Kısayollar: j / k gezin · a onayla · e düzenle · r reddet",
 
   "action.approve": "Onayla",
+  "edit.conflict": "Kayıt değişti. Taslağınıza devam etmeden önce aşağıdaki kayıtlı değerleri inceleyin.",
+  "edit.continueDraft": "Taslağımla devam et",
   "action.approveWithNote": "Notla onayla",
   "field.note": "Karar notu (isteğe bağlı)",
   "field.tags": "Etiketler",

@@ -4,6 +4,13 @@ All notable changes to Bağlam. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [1.0.6] - 2026-11-29
+
+### Fixed
+- Reject stale edit-and-approve requests once another reviewer has decided the proposal.
+- Merge edits to different fields and show conflicting saved values before retrying a draft.
+- Keep the active record and unsaved form attached to their record ID during live panel updates.
+
 ## [1.0.5] - 2026-11-29
 
 ### Added
