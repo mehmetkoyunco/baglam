@@ -641,6 +641,13 @@ export class ContextStore {
     return this.get(id)!;
   }
 
+  recordAgents(project?: string): string[] {
+    const where = project ? " WHERE project = ?" : "";
+    const rows = this.db.prepare("SELECT DISTINCT source_agent FROM entries" + where + " ORDER BY source_agent")
+      .all(...(project ? [project] : []));
+    return rows.map((row) => String(row.source_agent));
+  }
+
   /** Filtered, paginated listing for humans. Newest first. */
   query(opts: {
     project?: string;

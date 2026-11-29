@@ -18,6 +18,8 @@ export function Records(props: { api: Api; project: string | undefined; refresh:
   const [kind, setKind] = useState<RecordQuery["kind"]>("");
   const [status, setStatus] = useState<RecordQuery["status"]>("active");
   const [agent, setAgent] = useState("");
+  const [agents, setAgents] = useState<string[]>([]);
+  const [retiring, setRetiring] = useState<{ id: string; note: string } | null>(null);
   const [items, setItems] = useState<Entry[] | null>(null);
   const [total, setTotal] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
@@ -25,6 +27,22 @@ export function Records(props: { api: Api; project: string | undefined; refresh:
   const latest = useRef(0);
   const [editing, setEditing] = useState<{ id: string; secrets?: SecretFinding[] } | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useLayoutEffect(() => {
+    setAgent("");
+    setAgents([]);
+    setRetiring(null);
+  }, [props.project]);
+
+  useLayoutEffect(() => {
+    let current = true;
+    props.api.recordAgents(props.project).then((list) => {
+      if (current) setAgents(list);
+    }).catch((err: Error) => {
+      if (current) toast(t("toast.error", { msg: err.message }), "error");
+    });
+    return () => { current = false; };
+  }, [props.project, props.refresh]);
 
   const load = (offset = 0) => {
     const request = ++latest.current;
@@ -62,6 +80,7 @@ export function Records(props: { api: Api; project: string | undefined; refresh:
       await fn();
       toast(done);
       setEditing(null);
+      setRetiring(null);
       props.onChanged();
 
     } catch (err) {
@@ -108,7 +127,7 @@ export function Records(props: { api: Api; project: string | undefined; refresh:
         </select>
         <select aria-label={t("field.agent")} value={agent} onChange={(e) => setAgent(e.currentTarget.value)}>
           <option value="">{t("field.anyAgent")}</option>
-          {KNOWN_AGENTS.map((a) => (
+          {[...new Set([...KNOWN_AGENTS, ...agents, ...(agent ? [agent] : [])])].map((a) => (
             <option key={a} value={a}>
               {a}
             </option>
@@ -138,18 +157,32 @@ export function Records(props: { api: Api; project: string | undefined; refresh:
                     onSubmit={(patch: EntryPatch, force) => run(() => props.api.edit(e.id, patch, { force }), t("toast.saved"))}
                     onCancel={() => setEditing(null)}
                   />
+                ) : retiring?.id === e.id ? (
+                  <form class="reject" onSubmit={(ev) => {
+                    ev.preventDefault();
+                    run(() => props.api.retire(e.id, retiring.note.trim() || undefined), t("toast.retired"));
+                  }}>
+                    <label class="field">{t("field.note")}
+                      <input autoFocus value={retiring.note} maxLength={1000}
+                        onInput={(ev) => setRetiring({ id: e.id, note: ev.currentTarget.value })} />
+                    </label>
+                    <div class="actions">
+                      <button class="btn btn-danger" disabled={busy}>{t("action.retire")}</button>
+                      <button class="btn" type="button" onClick={() => setRetiring(null)}>{t("action.cancel")}</button>
+                    </div>
+                  </form>
                 ) : (
                   <div class="actions">
                     <button class="btn btn-quiet" onClick={() => setOpen(open === e.id ? null : e.id)} aria-expanded={open === e.id}>
                       {open === e.id ? t("action.hide") : t("action.details")}
                     </button>
                     {(e.status === "approved" || e.status === "proposed") && (
-                      <button class="btn btn-quiet" onClick={() => setEditing({ id: e.id })}>
+                      <button class="btn btn-quiet" onClick={() => { setRetiring(null); setEditing({ id: e.id }); }}>
                         {t("action.edit")}
                       </button>
                     )}
                     {e.status === "approved" && (
-                      <button class="btn btn-quiet" disabled={busy} onClick={() => run(() => props.api.retire(e.id), t("toast.retired"))}>
+                      <button class="btn btn-quiet" disabled={busy} onClick={() => { setEditing(null); setRetiring({ id: e.id, note: "" }); }}>
                         {t("action.retire")}
                       </button>
                     )}

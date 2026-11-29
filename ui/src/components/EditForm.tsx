@@ -16,19 +16,24 @@ export function EditForm(props: {
   const [body, setBody] = useState(props.entry.body);
   const [rationale, setRationale] = useState(props.entry.rationale ?? "");
   const [kind, setKind] = useState(props.entry.kind);
-  const patch = (): EntryPatch => ({ title, body, rationale, kind });
+  const [tags, setTags] = useState<string[]>();
+  const [audience, setAudience] = useState<string[]>();
+  const patch = (): EntryPatch => ({
+    title, body, rationale, kind,
+    ...(tags && { tags: tags.map((v) => v.trim()).filter(Boolean) }),
+    ...(audience && { audience: audience.map((v) => v.trim()).filter(Boolean) }),
+  });
   // The warning applies to the text it was given for; once the text changes, saving goes through the check again.
   const [warnedText, setWarnedText] = useState<string | null>(null);
-  const current = JSON.stringify([title, body, rationale]);
-  if (props.secrets?.length && warnedText === null) setWarnedText(current);
-  if (!props.secrets?.length && warnedText !== null) setWarnedText(null);
-  const showWarning = !!props.secrets?.length && (warnedText === null || warnedText === current);
+  const current = JSON.stringify([title, body, rationale, tags ?? props.entry.tags, audience ?? props.entry.audience]);
+  const showWarning = !!props.secrets?.length && warnedText === current;
 
   return (
     <form
       class="edit"
       onSubmit={(ev) => {
         ev.preventDefault();
+        setWarnedText(current);
         props.onSubmit(patch(), false);
       }}
       onClick={(ev) => ev.stopPropagation()}
@@ -57,6 +62,23 @@ export function EditForm(props: {
         <span>{t("field.rationale")}</span>
         <textarea value={rationale} rows={2} onInput={(e) => setRationale(e.currentTarget.value)} maxLength={4000} />
       </label>
+      {(["tags", "audience"] as const).map((field) => {
+        const [values, setValues] = field === "tags" ? [tags ?? props.entry.tags, setTags] : [audience ?? props.entry.audience, setAudience];
+        const rows = values.at(-1) === "" ? values : [...values, ""];
+        return (
+          <fieldset key={field} class="field">
+            <legend>{t(`field.${field}`)}</legend>
+            {rows.map((value, index) => (
+              <input key={index} aria-label={`${t(`field.${field}`)} ${index + 1}`} value={value}
+                onInput={(ev) => {
+                  const next = [...rows];
+                  next[index] = ev.currentTarget.value;
+                  setValues(next);
+                }} />
+            ))}
+          </fieldset>
+        );
+      })}
       {showWarning && (
         <div class="warn" role="alert">
           {t("secret.warning", { list: (props.secrets ?? []).map((s) => `${s.type} (${s.masked})`).join(", ") })}

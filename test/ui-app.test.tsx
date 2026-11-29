@@ -25,6 +25,7 @@ function entry(over: Partial<Entry> = {}): PendingEntry {
 
 function fakeApi(items: PendingEntry[], over: Partial<Api> = {}): Api {
   const api = {
+    recordAgents: vi.fn(async () => []),
     pending: vi.fn(async () => items),
     approve: vi.fn(async (id: string) => ({ ...items.find((e) => e.id === id)!, status: "approved" as const })),
     reject: vi.fn(async (id: string) => ({ ...items.find((e) => e.id === id)!, status: "rejected" as const })),
@@ -92,6 +93,32 @@ describe("EntryCard", () => {
 });
 
 describe("Records", () => {
+  it("offers custom source agents even when absent from the visible page", async () => {
+    const records = vi.fn<Api["records"]>().mockResolvedValue({ items: [], total: 0 });
+    const recordAgents = vi.fn(async () => ["human:owner"]);
+    render(<I18nProvider lang="en"><Records api={fakeApi([], { records, recordAgents })} project="p" refresh={0} onChanged={() => {}} /></I18nProvider>);
+    await screen.findByRole("option", { name: "human:owner" });
+    expect(recordAgents).toHaveBeenCalledWith("p");
+    fireEvent.change(screen.getByLabelText("Agent"), { target: { value: "human:owner" } });
+    await waitFor(() => expect(records).toHaveBeenLastCalledWith(expect.objectContaining({ project: "p", agent: "human:owner", offset: 0 })));
+  });
+
+  it("edits tags and audience independently and retires a record with a note", async () => {
+    const row = entry({ status: "approved", tags: ["a,b"], audience: ["private-agent"] });
+    const retire = vi.fn(async () => row);
+    const api = fakeApi([row], { records: async () => ({ items: [row], total: 1 }), retire });
+    render(<I18nProvider lang="en"><Records api={api} project="p" refresh={0} onChanged={() => {}} /></I18nProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.input(screen.getByLabelText("Tags 2"), { target: { value: " ops " } });
+    fireEvent.input(screen.getByLabelText(/^Target agents.* 1$/), { target: { value: "custom:owner" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.edit).toHaveBeenCalledWith(row.id,
+      expect.objectContaining({ tags: ["a,b", "ops"], audience: ["custom:owner"] }), { force: false }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retire" }));
+    fireEvent.input(screen.getByLabelText("Decision note (optional)"), { target: { value: "  outdated  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Retire" }));
+    await waitFor(() => expect(retire).toHaveBeenCalledWith(row.id, "outdated"));
+  });
   it("ignores obsolete list and history responses after a selection changes", async () => {
     const obsolete = entry();
     const rows = [entry(), entry()];
@@ -126,6 +153,15 @@ describe("Records", () => {
 });
 
 describe("Inbox", () => {
+  it("approves the selected record with its own optional note", async () => {
+    const rows = [entry(), entry()];
+    const api = fakeApi(rows);
+    render(<I18nProvider lang="en"><Inbox api={api} project="p" refresh={0} onChanged={() => {}} /></I18nProvider>);
+    fireEvent.click((await screen.findAllByRole("button", { name: "Approve with note" }))[1]);
+    fireEvent.input(screen.getByLabelText("Decision note (optional)"), { target: { value: " verified " } });
+    fireEvent.submit(screen.getByLabelText("Decision note (optional)").closest("form")!);
+    await waitFor(() => expect(api.approve).toHaveBeenCalledWith(rows[1].id, "verified"));
+  });
   it("uses the current language for keyboard approvals after a language change", async () => {
     const items = [entry()];
     const api = fakeApi(items);

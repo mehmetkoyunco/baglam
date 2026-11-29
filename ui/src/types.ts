@@ -115,6 +115,8 @@ export interface SecretFinding {
 }
 
 export interface EntryPatch {
+  tags?: string[];
+  audience?: string[];
   title?: string;
   body?: string;
   rationale?: string;

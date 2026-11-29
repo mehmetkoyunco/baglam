@@ -4,6 +4,11 @@ All notable changes to Bağlam. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [1.0.5] - 2026-11-29
+
+### Added
+- Edit tags and target agents in the panel, attach notes to approvals and retirements, and filter records by custom source agents in the selected project.
+
 ## [1.0.4] - 2026-11-28
 
 ### Fixed

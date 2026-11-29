@@ -8,7 +8,7 @@ import { EntryCard } from "../components/EntryCard";
 import { EditForm } from "../components/EditForm";
 import { FlowMark } from "../components/FlowMark";
 
-type Mode = { kind: "idle" } | { kind: "edit"; secrets?: SecretFinding[] } | { kind: "reject"; id: string; note: string };
+type Mode = { kind: "idle" } | { kind: "edit"; secrets?: SecretFinding[] } | { kind: "approve" | "reject"; id: string; note: string };
 
 const typingIn = (el: EventTarget | null) =>
   el instanceof HTMLElement && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
@@ -40,7 +40,7 @@ export function Inbox(props: { api: Api; project: string | undefined; refresh: n
   const current = items?.[selected];
 
   useEffect(() => {
-    if (mode.kind === "reject" && current?.id !== mode.id) setMode({ kind: "idle" });
+    if ("id" in mode && current?.id !== mode.id) setMode({ kind: "idle" });
   }, [current?.id, mode]);
 
   async function act(fn: () => Promise<unknown>, done: string, id = current?.id) {
@@ -68,7 +68,6 @@ export function Inbox(props: { api: Api; project: string | undefined; refresh: n
     }
   }
 
-  const reject = () => current && mode.kind === "reject" && mode.id === current.id && act(() => props.api.reject(current.id, mode.note.trim() || undefined), t("toast.rejected"));
   const saveEdit = (patch: EntryPatch, force: boolean) =>
     current && act(() => props.api.edit(current.id, patch, force ? { approve: true, force: true } : { approve: true }), t("toast.approved"));
 
@@ -180,22 +179,23 @@ export function Inbox(props: { api: Api; project: string | undefined; refresh: n
                       onSubmit={saveEdit}
                       onCancel={() => setMode({ kind: "idle" })}
                     />
-                  ) : i === selected && mode.kind === "reject" && mode.id === e.id ? (
+                  ) : i === selected && "note" in mode && mode.id === e.id ? (
                     <form
                       class="reject"
                       onClick={(ev) => ev.stopPropagation()}
                       onSubmit={(ev) => {
                         ev.preventDefault();
-                        reject();
+                        act(() => props.api[mode.kind](e.id, mode.note.trim() || undefined),
+                          t(mode.kind === "approve" ? "toast.approved" : "toast.rejected"), e.id);
                       }}
                     >
                       <label class="field">
-                        <span>{t("field.reason")}</span>
-                        <input value={mode.note} autoFocus onInput={(ev) => setMode({ ...mode, note: ev.currentTarget.value })} />
+                        <span>{t(mode.kind === "approve" ? "field.note" : "field.reason")}</span>
+                        <input value={mode.note} maxLength={1000} autoFocus onInput={(ev) => setMode({ ...mode, note: ev.currentTarget.value })} />
                       </label>
                       <div class="actions">
-                        <button type="submit" class="btn btn-danger" disabled={busy}>
-                          {t("action.reject")}
+                        <button type="submit" class={mode.kind === "approve" ? "btn btn-primary" : "btn btn-danger"} disabled={busy}>
+                          {t(`action.${mode.kind}`)}
                         </button>
                         <button type="button" class="btn" onClick={() => setMode({ kind: "idle" })}>
                           {t("action.cancel")}
@@ -214,6 +214,10 @@ export function Inbox(props: { api: Api; project: string | undefined; refresh: n
                       >
                         {t("action.approve")}
                       </button>
+                      <button class="btn btn-quiet" disabled={busy} onClick={() => {
+                        setSelected(i);
+                        setMode({ kind: "approve", id: e.id, note: "" });
+                      }}>{t("action.approveWithNote")}</button>
                       <button
                         class="btn"
                         onClick={() => {

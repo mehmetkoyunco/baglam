@@ -51,6 +51,7 @@ export const api = {
     call<Entry>("POST", `/api/entries/${id}/edit`, { patch, ...opts }),
   retire: (id: string, note?: string) => call<Entry>("POST", `/api/entries/${id}/retire`, { note }),
   approveAll: (ids: string[]) => call<{ approved: number; skipped: number }>("POST", "/api/approve-all", { ids }),
+  recordAgents: (project?: string) => call<string[]>("GET", `/api/record-agents${qs({ project })}`),
   records: (q: RecordQuery) =>
     call<{ items: Entry[]; total: number }>("GET", `/api/records${qs({ ...q } as Record<string, string | number | undefined>)}`),
   entry: (id: string) => call<{ entry: PendingEntry; history: HistoryEvent[] }>("GET", `/api/entries/${id}`),

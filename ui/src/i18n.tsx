@@ -22,6 +22,10 @@ const en = {
   "keys.hint": "Shortcuts: j / k move · a approve · e edit · r reject",
 
   "action.approve": "Approve",
+  "action.approveWithNote": "Approve with note",
+  "field.note": "Decision note (optional)",
+  "field.tags": "Tags",
+  "field.audience": "Target agents (blank or * alone for all)",
   "action.editApprove": "Edit & approve",
   "action.reject": "Reject",
   "action.save": "Save",
@@ -218,6 +222,10 @@ const tr: Record<Key, string> = {
   "keys.hint": "Kısayollar: j / k gezin · a onayla · e düzenle · r reddet",
 
   "action.approve": "Onayla",
+  "action.approveWithNote": "Notla onayla",
+  "field.note": "Karar notu (isteğe bağlı)",
+  "field.tags": "Etiketler",
+  "field.audience": "Hedef ajanlar (tümü için boş bırakın veya yalnızca * girin)",
   "action.editApprove": "Düzenle ve onayla",
   "action.reject": "Reddet",
   "action.save": "Kaydet",

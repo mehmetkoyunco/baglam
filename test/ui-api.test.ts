@@ -41,6 +41,32 @@ describe("panel API", () => {
     expect((await h.call("GET", "/api/pending")).json.items).toHaveLength(2);
   });
 
+  it("lists distinct source agents by project and filters by their exact IDs", async () => {
+    const custom = propose("custom", { sourceAgent: "human:owner" });
+    propose("second", { sourceAgent: "human:owner" });
+    propose("another", { project: "elsewhere", sourceAgent: "custom:other" });
+    expect((await h.call("GET", `/api/record-agents?project=${A}`)).json).toEqual(["human:owner"]);
+    expect((await h.call("GET", "/api/record-agents")).json).toEqual(["custom:other", "human:owner"]);
+    const result = await h.call("GET", `/api/records?project=${A}&agent=human%3Aowner`);
+    expect(result.json.total).toBe(2);
+    expect(result.json.items).toContainEqual(expect.objectContaining({ id: custom.id }));
+  });
+
+  it("persists edited tags, restricted audience and both decision notes", async () => {
+    const row = propose();
+    const path = `/api/entries/${row.id}`;
+    const patch = { tags: ["ops", "release"], audience: ["custom-agent"] };
+    expect((await h.call("POST", path + "/edit", { patch })).status).toBe(200);
+    expect((await h.call("POST", path + "/approve", { note: "verified" })).status).toBe(200);
+    expect((await h.call("POST", path + "/retire", { note: "outdated" })).status).toBe(200);
+    const { entry, history } = (await h.call("GET", path)).json;
+    expect(entry).toMatchObject({ ...patch, status: "retired", decisionNote: "verified" });
+    expect(history).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: "approved", detail: "verified" }),
+      expect.objectContaining({ type: "retired", detail: "outdated" }),
+    ]));
+  });
+
   it("approve, reject and approve-all", async () => {
     const a = propose("One alpha");
     const b = propose("Two beta");

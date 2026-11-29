@@ -167,6 +167,8 @@ export function panelApi(ctx: PanelContext): Route[] {
       return { entry: withSimilar(entry), history: store.history(params.id) };
     }),
 
+    route("GET", "/api/record-agents", ({ query }) => store.recordAgents(query.get("project") || undefined)),
+
     route("GET", "/api/records", ({ query }) => {
       const status = query.get("status") || undefined;
       if (status && !STATUSES.includes(status as Status)) throw new HttpError(400, `status must be one of: ${STATUSES.join(", ")}`);
