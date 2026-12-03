@@ -49,6 +49,60 @@ describe("export / import", () => {
     expect(dst.listProjects()[0]).toMatchObject({ key: P, name: "app" });
   });
 
+  it("round-trips a path-keyed project with a task and opt-out but no memory records", () => {
+    const path = "c:/work/not-initialized";
+    const settingsOnly = "c:/work/settings-only";
+    src.checkpoint({ project: path, branch: "main", dir: path, agent: "codex", goal: "Review the release notes" });
+    src.setAutoCapture(path, false, "owner");
+    src.setAutoCapture(settingsOnly, false, "owner");
+    const data = exportJson(src, { project: path });
+    expect(data.projects).toEqual([{ key: path, name: "not-initialized" }]);
+    expect(data.entries).toEqual([]);
+    expect(data.handoffs?.map((h) => h.project)).toEqual([path]);
+    expect(data.settings).toEqual([{ project: path, autonomous: false, autoCapture: false }]);
+    expect(exportJson(src).settings?.map((s) => s.project)).toContain(settingsOnly);
+
+    const dst = new ContextStore(":memory:");
+    expect(importJson(dst, JSON.parse(JSON.stringify(data)), { by: "owner" }))
+      .toMatchObject({ handoffs: 1, imported: 0, failures: [] });
+    expect(dst.getHandoff(path, "main")).toMatchObject({ goal: "Review the release notes", dir: null });
+    expect(dst.isAutoCapture(path)).toBe(false);
+    expect(dst.listProjects().map((p) => p.key)).toEqual([path]);
+    dst.close();
+  });
+
+  it("round-trips a settings-only project without enabling autonomous mode", () => {
+    const path = "c:/work/settings-only";
+    src.setAutoCapture(path, false, "owner");
+    src.setAutonomous(path, true, "owner");
+    const dst = new ContextStore(":memory:");
+    const data = exportJson(src, { project: path });
+    expect(data.projects.map((p) => p.key)).toEqual([path]);
+    expect(data.handoffs).toEqual([]);
+    expect(importJson(dst, data, { by: "owner" }).autonomousInFile).toEqual([path]);
+    expect(dst.isAutoCapture(path)).toBe(false);
+    expect(dst.isAutonomous(path)).toBe(false);
+    expect(dst.listProjects().map((p) => p.key)).toEqual([path]);
+    dst.close();
+  });
+
+  it("keeps record audit data but does not transfer trust rules or historical handoff revisions", () => {
+    src.addTrustRule({ projectId: P, agent: "codex" });
+    src.checkpoint({ project: P, branch: "main", agent: "codex", agentVerified: true, goal: "Previous plan" });
+    src.checkpoint({ project: P, branch: "main", agent: "codex", agentVerified: true, goal: "Current plan", newTask: true });
+    expect(src.handoffHistory(P, "main").some((h) => h.goal === "Previous plan")).toBe(true);
+
+    const dst = new ContextStore(":memory:");
+    const data = exportJson(src, { project: P });
+    expect(data.events.length).toBeGreaterThan(0);
+    const result = importJson(dst, JSON.parse(JSON.stringify(data)), { by: "owner" });
+    expect(result).toMatchObject({ handoffs: 1, imported: 4, failures: [] });
+    expect(dst.listTrustRules(P)).toEqual([]);
+    expect(dst.getHandoff(P, "main")).toMatchObject({ goal: "Current plan", agentVerified: false });
+    expect(dst.handoffHistory(P, "main").every((h) => h.goal === "Current plan")).toBe(true);
+    dst.close();
+  });
+
   it("skips replacement links to another project, including forward references", () => {
     const entries = exportJson(src).entries;
     const target = entries.find((e) => e.title === "Prod is read-only")!;

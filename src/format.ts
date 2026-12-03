@@ -1,4 +1,4 @@
-import type { Entry, Kind } from "./store.js";
+import type { ContextStore, Entry, Kind } from "./store.js";
 import type { ProjectRef } from "./project.js";
 import type { Handoff } from "./handoff.js";
 import type { GitSnapshot } from "./git.js";
@@ -106,6 +106,11 @@ export function resumePrompt(input: { projectName: string; dir: string | null; h
   }
   parts.push("If you have the Bağlam tools, keep saving progress with context_checkpoint as you go.");
   return parts.join(SEP) + "\n";
+}
+
+/** A resume prompt has no verified recipient. Collect only context shared with every agent. */
+export function sharedResumeRecords(store: Pick<ContextStore, "visible">, project: string): Entry[] {
+  return store.visible(project, "*", { limit: 50 });
 }
 
 export function escapeHandoffText(text: string): string {

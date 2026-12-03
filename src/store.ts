@@ -517,7 +517,7 @@ export class ContextStore {
     );
   }
 
-  /** Move every record (and its history) from one project key to another. Returns moved records. */
+  /** Move project data to a new key. Returns the number of records moved. */
   rekeyProject(from: string, to: string): number {
     if (from === to) return 0;
     let moved = 0;
@@ -528,6 +528,17 @@ export class ContextStore {
       // The project's own setting wins over the one recorded under its old path key.
       this.db.prepare("UPDATE OR IGNORE project_settings SET project = ? WHERE project = ?").run(to, from);
       this.db.prepare("DELETE FROM project_settings WHERE project = ?").run(from);
+      // Keep matching rules already on the destination; otherwise keep the oldest equivalent
+      // source rule and retain its id. NULL agent/kind are wildcards, so compare them with IS.
+      this.db.prepare(
+        `DELETE FROM trust_rules AS source WHERE source.project_id = :from AND EXISTS (
+           SELECT 1 FROM trust_rules AS other
+           WHERE other.agent IS source.agent AND other.kind IS source.kind
+             AND (other.project_id = :to OR (other.project_id = :from AND
+               (other.created_at, other.rowid) < (source.created_at, source.rowid)))
+         )`,
+      ).run({ from, to });
+      this.db.prepare("UPDATE trust_rules SET project_id = ? WHERE project_id = ?").run(to, from);
     });
     return moved;
   }
@@ -549,13 +560,15 @@ export class ContextStore {
       .run(ref.key, ref.name, ref.dir, this.clock());
   }
 
-  /** Every project the owner has: registered ones and path-keyed ones that hold records. */
+  /** Registered projects, plus path-keyed projects with records, current tasks, or non-default settings. */
   listProjects(opts: { includeArchived?: boolean } = {}): ProjectRow[] {
     const rows = this.db
       .prepare(
         `WITH keys AS (
            SELECT id AS key FROM projects
            UNION SELECT DISTINCT project FROM entries
+           UNION SELECT DISTINCT project FROM handoffs WHERE expires_at > :now
+           UNION SELECT project FROM project_settings WHERE autonomous = 1 OR auto_capture = 0
          )
          SELECT k.key, p.name, p.last_path, p.archived_at,
            (SELECT count(*) FROM entries e WHERE e.project = k.key AND e.status = 'approved'

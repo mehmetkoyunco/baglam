@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -11,14 +11,32 @@ export function normalizeProject(path: string): string {
   return p.length > 1 ? p.replace(/\/+$/, "") : p;
 }
 
-/** Nearest directory at or above `start` that contains `.git`, else `start` itself. */
-export function findProjectRoot(start: string): string {
-  let dir = resolve(start);
-  for (;;) {
-    if (existsSync(join(dir, ".git"))) return dir;
-    const parent = dirname(dir);
-    if (parent === dir) return resolve(start);
-    dir = parent;
+/** Resolve a usable .git directory or a worktree/submodule .git indirection. No subprocess. */
+export function gitMetadataDir(dir: string): string | undefined {
+  const marker = join(dir, ".git");
+  try {
+    const info = statSync(marker);
+    let gitDir = marker;
+    if (!info.isDirectory()) {
+      if (!info.isFile() || info.size > 4096) return undefined;
+      const file = /^gitdir:[ \t]*(.+)$/m.exec(readFileSync(marker, "utf8"));
+      if (!file) return undefined;
+      gitDir = resolve(dir, file[1].trim());
+    }
+    // Some sandboxes and incomplete checkouts expose an empty .git directory.
+    // It is not a repository boundary and must not merge unrelated projects under its parent.
+    const head = statSync(join(gitDir, "HEAD"));
+    return head.isFile() && head.size > 0 ? gitDir : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function findGitWorktree(start: string): { root: string; gitDir: string } | undefined {
+  for (let dir = resolve(start); ; dir = dirname(dir)) {
+    const gitDir = gitMetadataDir(dir);
+    if (gitDir) return { root: dir, gitDir };
+    if (dirname(dir) === dir) return undefined;
   }
 }
 

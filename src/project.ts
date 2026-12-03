@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, join, parse, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { findProjectRoot, normalizeProject, UUID } from "./config.js";
+import { findGitWorktree, normalizeProject, UUID } from "./config.js";
 
 export interface ProjectRef {
   /** Marker id when initialised, else the normalised folder path (v0.1 key). */
@@ -92,10 +92,9 @@ export function resolveDirectory(dir: string): ProjectRef {
     }
     warning = `Ignoring ${marker?.error ?? markerPath(markerDir)}. Run "baglam init" to repair it.`;
   }
-  const gitRoot = findProjectRoot(start);
-  const hasGit = existsSync(join(gitRoot, ".git"));
+  const gitRoot = findGitWorktree(start)?.root;
   // A git repo at the home folder (dotfiles) must not swallow every project below it.
-  const useGit = hasGit && !(isUnsafeProjectDir(gitRoot) && !isUnsafeProjectDir(start));
+  const useGit = gitRoot !== undefined && !(isUnsafeProjectDir(gitRoot) && !isUnsafeProjectDir(start));
   const root = useGit ? gitRoot : start;
   return {
     key: normalizeProject(root),

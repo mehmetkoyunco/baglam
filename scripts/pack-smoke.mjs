@@ -22,6 +22,20 @@ const npmRun = (args, opts = {}) =>
     ? execSync([npm, ...args.map(q)].join(" "), { stdio: "ignore", ...opts })
     : execFileSync(npm, args, { stdio: "ignore", ...opts });
 
+/** npm resolves transitives again when installing a tarball without a publishable lockfile. */
+function installedVersions(tree, name, versions = new Set()) {
+  for (const [key, dep] of Object.entries(tree.dependencies ?? {})) {
+    if (key === name) versions.add(dep.version ?? "(missing)");
+    installedVersions(dep, name, versions);
+  }
+  return versions;
+}
+
+function patchedCrossSpawn(version) {
+  const parts = /^(\d+)\.(\d+)\.\d+$/.exec(version);
+  return !!parts && (Number(parts[1]) > 7 || (Number(parts[1]) === 7 && Number(parts[2]) >= 1));
+}
+
 let failed = 0;
 const check = (name, ok, detail = "") => {
   console.log(`${ok ? "✓" : "✗"} ${name}${detail ? ` — ${detail}` : ""}`);
@@ -34,6 +48,14 @@ try {
   check("npm pack produced a tarball", !!tarball, tarball);
 
   npmRun(["install", "-g", "--prefix", prefix, join(work, tarball)]);
+  const dependencyTree = JSON.parse(npmRun(
+    ["ls", "-g", "--prefix", prefix, "cross-spawn", "--all", "--json"],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+  ));
+  const crossSpawn = [...installedVersions(dependencyTree, "cross-spawn")];
+  check("packaged install resolves patched cross-spawn (>=7.1.0)", crossSpawn.length > 0 && crossSpawn.every(patchedCrossSpawn),
+    crossSpawn.join(", ") || "not present");
+
   const pkgDir = win ? join(prefix, "node_modules", "baglam") : join(prefix, "lib", "node_modules", "baglam");
   const cli = join(pkgDir, "dist", "cli.js");
   check("installed CLI exists", existsSync(cli), cli);

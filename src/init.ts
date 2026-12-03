@@ -1,11 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import type { ContextStore } from "./store.js";
 import { writeFileAtomic, type HostEnv } from "./host.js";
 import type { Change } from "./clients/types.js";
 import { antigravity, cursor, geminiCli, vscode, windsurf } from "./clients/json.js";
 import { claudeCode } from "./clients/claude.js";
-import { normalizeProject, UUID } from "./config.js";
+import { findGitWorktree, normalizeProject, UUID } from "./config.js";
 import { createMarker, readMarker, resolveDirectory, type ProjectRef } from "./project.js";
 import { CURSOR_RULE_HEADER, WINDSURF_RULE_HEADER, instructionBlock, removeBlock, upsertBlock } from "./instructions.js";
 
@@ -56,23 +56,11 @@ function allTargets(dir: string): Record<"claude" | "agents" | "gemini" | "curso
 
 /** Resolve the git common dir (handling normal repos and linked worktrees), or null outside git. */
 function findGitDirs(dir: string): { root: string; common: string } | null {
-  for (let d = resolve(dir); ; d = dirname(d)) {
-    const dotGit = join(d, ".git");
-    if (existsSync(dotGit)) {
-      let gitDir = dotGit;
-      if (statSync(dotGit).isFile()) {
-        const m = /^gitdir:\s*(.+)$/m.exec(readFileSync(dotGit, "utf8"));
-        if (!m) return null;
-        gitDir = resolve(d, m[1].trim());
-      }
-      const commonFile = join(gitDir, "commondir");
-      if (existsSync(commonFile)) {
-        return { root: d, common: resolve(gitDir, readFileSync(commonFile, "utf8").trim()) };
-      }
-      return { root: d, common: gitDir };
-    }
-    if (dirname(d) === d) return null;
-  }
+  const git = findGitWorktree(dir);
+  if (!git) return null;
+  const commonFile = join(git.gitDir, "commondir");
+  const common = existsSync(commonFile) ? resolve(git.gitDir, readFileSync(commonFile, "utf8").trim()) : git.gitDir;
+  return { root: git.root, common };
 }
 
 /** Add local-only ignore patterns to `.git/info/exclude` without touching tracked `.gitignore`. */

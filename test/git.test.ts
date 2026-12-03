@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { branchForRequest, currentBranch, gitSnapshot } from "../src/git.js";
+import { branchForRequest, currentBranch, fastBranch, gitSnapshot } from "../src/git.js";
 
 const hasGit = spawnSync("git", ["--version"]).status === 0;
 const tmp = () => mkdtempSync(join(tmpdir(), "baglam-git-"));
@@ -41,7 +41,41 @@ describe.skipIf(!hasGit)("git snapshot", () => {
     expect(await branchForRequest(d)).toBe("topic");
     const committed = repo();
     git(committed, "checkout", "--detach");
-    expect(await branchForRequest(committed)).toBe("detached");
+    const key = await branchForRequest(committed);
+    expect(key).toMatch(/^detached:[0-9a-f]{24}$/);
+    expect(currentBranch(committed)).toBe(key);
+    expect(fastBranch(committed)).toBe(key);
+  });
+
+  it("isolates detached worktrees at the same commit and keeps each key across commits", async () => {
+    const d = repo();
+    const first = join(tmp(), "worktree with spaces");
+    const second = join(tmp(), "second");
+    git(d, "worktree", "add", "-q", "--detach", first, "HEAD");
+    git(d, "worktree", "add", "-q", "--detach", second, "HEAD");
+    const { stdout: firstHead } = spawnSync("git", ["rev-parse", "HEAD"], { cwd: first, encoding: "utf8" });
+    const { stdout: secondHead } = spawnSync("git", ["rev-parse", "HEAD"], { cwd: second, encoding: "utf8" });
+    expect(firstHead).toBe(secondHead);
+
+    const firstKey = await branchForRequest(first);
+    const secondKey = await branchForRequest(second);
+    expect(firstKey).toMatch(/^detached:[0-9a-f]{24}$/);
+    expect(secondKey).toMatch(/^detached:[0-9a-f]{24}$/);
+    expect(firstKey).not.toBe(secondKey);
+    for (const [worktree, key] of [[first, firstKey], [second, secondKey]]) {
+      const nested = join(worktree, "nested");
+      mkdirSync(nested);
+      expect(currentBranch(nested)).toBe(key);
+      expect(fastBranch(nested)).toBe(key);
+      expect(await branchForRequest(nested)).toBe(key);
+    }
+
+    git(first, "commit", "-q", "--allow-empty", "-m", "advance detached HEAD");
+    expect(await branchForRequest(first)).toBe(firstKey);
+    expect(currentBranch(first)).toBe(firstKey);
+    expect(fastBranch(first)).toBe(firstKey);
+    expect(await branchForRequest(second)).toBe(secondKey);
+    expect(await branchForRequest(d)).toBe("main");
   });
 
   it("reports branch and uncommitted files", async () => {

@@ -144,7 +144,8 @@ Node'u, veritabanını, her aracın bağlantısını (sunucuyu aracın başlatt�
 
 - Tek dosya: `~/.baglam/baglam.db` (yerini değiştirmek için `BAGLAM_DB`). Sürüm yükseltmelerinden önce otomatik yedek alınır.
 - Proje ve ajan için `BAGLAM_PROJECT` ve `BAGLAM_AGENT`, inceleyen kişi için `BAGLAM_USER` kullanılır. `BAGLAM_FLOOD_LIMIT` inceleme kotasını, `BAGLAM_BRIEF_BUDGET` özet boyutunu belirler. `BAGLAM_AUTO_CAPTURE=0` otomatik kaydı, `BAGLAM_HOOK_INJECT=0` kancaların bağlam eklemesini kapatır. `BAGLAM_HANDOFF_TTL_DAYS` devir kayıtlarının saklama süresidir (varsayılan 7 gün).
-- `baglam export --format md` okunabilir bir `CONTEXT.md` yazar. `--format json` geçmişiyle birlikte tam yedek alır. `baglam import <dosya>` yedeği geri birleştirir (mevcut kayıtların üzerine asla yazılmaz).
+- `baglam export --format md` okunabilir bir `CONTEXT.md` yazar. Kayıtları, kayıtların inceleme geçmişini, güncel iş devirlerini ve otomatik kayıt kapatma tercihlerini taşımak için `baglam export --format json` ve `baglam import <dosya>` kullan. Aktarım mevcut kayıtların ve aktif iş devirlerinin üzerine yazmaz; otonom modu açmaz, güven kurallarını, önceki iş devri sürümlerini veya yerel klasör yollarını geri yüklemez. Makineler arasında taşımadan önce sabit proje kimliği almak için `baglam init` çalıştır.
+- JSON aktarımı **tam yedek değildir**. Tam yedek için SQLite'ın yedekleme araçlarını kullan ya da Bağlam'ı kullanan tüm süreçleri (araç bağlantıları ve otomatik kayıt dahil) durdurduktan sonra veritabanını ve varsa kalan WAL dosyasını birlikte kopyala. Yedek proje bağlamı içerir; özel tut.
 - Her değişiklik kaydedilir: kim önerdi, kim onayladı, düzenlemeler, kaldırmalar.
 
 ## Bilinmesi gerekenler

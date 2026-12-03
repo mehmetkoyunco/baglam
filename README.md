@@ -144,7 +144,8 @@ It checks Node, the database, each tool's registration (and starts the server th
 
 - One file: `~/.baglam/baglam.db` (`BAGLAM_DB` to move it). Upgrades back it up first.
 - Configure the project and agent with `BAGLAM_PROJECT` and `BAGLAM_AGENT`, and the review author with `BAGLAM_USER`. `BAGLAM_FLOOD_LIMIT` controls the review queue and `BAGLAM_BRIEF_BUDGET` the brief size. Set `BAGLAM_AUTO_CAPTURE=0` to disable automatic saving or `BAGLAM_HOOK_INJECT=0` to disable hook context injection. `BAGLAM_HANDOFF_TTL_DAYS` sets handoff retention (default 7 days).
-- `baglam export --format md` writes a readable `CONTEXT.md`; `--format json` writes a full backup with history; `baglam import <file>` merges one back (existing records are never overwritten).
+- `baglam export --format md` writes a readable `CONTEXT.md`. Use `baglam export --format json` and `baglam import <file>` to transfer records and their review history, current handoff snapshots, and projects' auto-capture opt-outs. Import does not overwrite existing record IDs or active handoffs; it does not turn on autonomous mode or restore trust rules, prior handoff revisions, or local workspace paths. Run `baglam init` before moving a project between machines so it has a stable ID.
+- JSON transfer is **not a complete backup**. For a full backup, use SQLite-aware backup tooling, or stop all Bağlam processes (including tool integrations and hooks) before copying the database and any remaining WAL file together. Keep the backup private: it contains project context.
 - Every change is recorded: who proposed, who approved, edits, retirements.
 
 ## Limits worth knowing

@@ -1,5 +1,6 @@
 import { execFile, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 /** What git can tell the next agent without any help from the previous one. */
@@ -22,6 +23,28 @@ const MAX_CHANGED = 20;
  */
 const GIT_SAFE = ["--no-optional-locks", "-c", "core.quotepath=off", "-c", "core.fsmonitor=false"];
 const MAX_COMMITS = 10;
+const WORKTREE_INFO = ["rev-parse", "--is-inside-work-tree", "--absolute-git-dir"];
+
+/** Each detached worktree gets its own key, independent of its current commit. A colon cannot occur
+ * in a real branch name. Do not automatically claim a pre-existing shared "detached" handoff:
+ * its owner may still access it explicitly, but another worktree must not pick up or overwrite it.
+ */
+function detachedKey(gitDir: string): string {
+  let identity = resolve(gitDir);
+  try {
+    identity = realpathSync.native(identity);
+  } catch {
+    // Git can return a directory that disappears mid-lookup. Use its resolved spelling then.
+  }
+  return "detached:" + createHash("sha256").update(identity).digest("hex").slice(0, 24);
+}
+
+function detachedFromWorktreeInfo(info: string | null): string {
+  const match = /^true\r?\n([\s\S]+)\r?\n$/.exec(info ?? "");
+  if (!match) return "-";
+  // Remove only the output line ending, not whitespace that could be part of the actual path.
+  return detachedKey(match[1].replace(/\r$/, ""));
+}
 
 function run(dir: string, args: string[], timeoutMs: number): Promise<string | null> {
   return new Promise((resolve) => {
@@ -35,8 +58,7 @@ function run(dir: string, args: string[], timeoutMs: number): Promise<string | n
 export async function branchForRequest(dir: string): Promise<string> {
   const name = await run(dir, ["symbolic-ref", "--short", "-q", "HEAD"], 2000);
   if (name?.trim()) return name.trim();
-  const inside = await run(dir, ["rev-parse", "--is-inside-work-tree"], 2000);
-  return inside?.trim() === "true" ? "detached" : "-";
+  return detachedFromWorktreeInfo(await run(dir, WORKTREE_INFO, 2000));
 }
 
 /** Current branch name; "-" when the folder is not a git work tree (or git is missing). */
@@ -47,8 +69,8 @@ export function currentBranch(dir: string): string {
   // branch key stays the same before and after the first commit.
   const sym = git(["symbolic-ref", "--short", "-q", "HEAD"]);
   if (sym.status === 0 && sym.stdout.trim()) return sym.stdout.trim();
-  const inside = git(["rev-parse", "--is-inside-work-tree"]);
-  return inside.status === 0 && inside.stdout.trim() === "true" ? "detached" : "-";
+  const info = git(WORKTREE_INFO);
+  return detachedFromWorktreeInfo(info.status === 0 ? info.stdout : null);
 }
 
 /**
@@ -62,14 +84,14 @@ export function fastBranch(dir: string): string {
       if (existsSync(dotGit)) {
         let gitDir = dotGit;
         if (statSync(dotGit).isFile()) {
-          const m = /^gitdir:\s*(.+)$/m.exec(readFileSync(dotGit, "utf8"));
+          const m = /^gitdir: (.+)\r?\n?$/.exec(readFileSync(dotGit, "utf8"));
           if (!m) return currentBranch(dir);
-          gitDir = resolve(d, m[1].trim());
+          gitDir = resolve(d, m[1]);
         }
         const head = readFileSync(join(gitDir, "HEAD"), "utf8").trim();
         const ref = /^ref:\s*refs\/heads\/(.+)$/.exec(head);
         if (ref) return ref[1];
-        if (/^[0-9a-f]{40,64}$/.test(head)) return "detached";
+        if (/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(head)) return detachedKey(gitDir);
         return currentBranch(dir);
       }
       if (dirname(d) === d) return "-";

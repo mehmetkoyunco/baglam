@@ -32,19 +32,20 @@ export interface ExportedEvent {
   detail: string | null;
 }
 
+/** Portable transfer format, not a SQLite backup. No trust rules or handoff revision history. */
 export interface BaglamExport {
   format: typeof EXPORT_FORMAT;
   exportedAt: string;
   projects: { key: string; name: string }[];
   entries: Entry[];
   events: ExportedEvent[];
-  /** Live tasks in progress (optional section). */
+  /** Current, unexpired task snapshots (optional section). Import does not trust their local directories. */
   handoffs?: Handoff[];
-  /** Per-project settings (optional section). */
+  /** Per-project settings (optional section). Only the auto-capture opt-out is applied on import. */
   settings?: { project: string; autonomous: boolean; autoCapture?: boolean }[];
 }
 
-/** Every record (all statuses) and its history, for one project or all of them. */
+/** Records and their history, current handoffs, and settings for one project or all of them. */
 export function exportJson(store: ContextStore, opts: { project?: string } = {}): BaglamExport {
   return store.readSnapshot(() => {
     const projects = store
@@ -54,9 +55,9 @@ export function exportJson(store: ContextStore, opts: { project?: string } = {})
     const entries = projects.flatMap((p) => allOf(store, { project: p.key }));
     entries.sort((a, b) => a.createdAt - b.createdAt);
     const events = store.eventsOf(entries.map((e) => e.id)).map(({ project: _p, ...ev }) => ev);
-    const keys = projects.map((p) => p.key);
-    const handoffs = store.listHandoffs().filter((h) => keys.includes(h.project));
-    const settings = keys.flatMap((project) => {
+    const keys = new Set(projects.map((p) => p.key));
+    const handoffs = store.listHandoffs(opts.project || undefined).filter((h) => keys.has(h.project));
+    const settings = [...keys].flatMap((project) => {
       const s = store.projectSettings(project);
       if (!s.autonomous && s.autoCapture) return [];
       return [{ project, autonomous: s.autonomous, ...(s.autoCapture ? {} : { autoCapture: false }) }];

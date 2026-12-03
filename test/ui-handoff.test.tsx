@@ -104,6 +104,72 @@ describe("ReviewList", () => {
     await waitFor(() => expect(api.review).toHaveBeenCalled());
     expect(container.textContent).toBe("");
   });
+
+  it("ignores a delayed response from the previously selected project", async () => {
+    const old = Promise.withResolvers<Entry[]>();
+    const api = {
+      review: vi.fn((project: string) => project === "old" ? old.promise :
+        Promise.resolve([entry({ project, title: "Current project item" })])),
+    } as unknown as Api;
+    const view = (project: string) => (
+      <I18nProvider lang="en">
+        <ReviewList api={api} project={project} refresh={0} onChanged={() => {}} />
+      </I18nProvider>
+    );
+    const rendered = render(view("old"));
+    await waitFor(() => expect(api.review).toHaveBeenCalledWith("old"));
+    rendered.rerender(view("current"));
+    await screen.findByText("Current project item");
+    await act(async () => {
+      old.resolve([entry({ project: "old", title: "Previous project item" })]);
+      await old.promise;
+    });
+    expect(screen.queryByText("Previous project item")).toBeNull();
+    expect(screen.getByText("Current project item")).toBeTruthy();
+  });
+
+  it("removes old actions immediately and keeps new actions busy until their own write completes", async () => {
+    const oldWrite = Promise.withResolvers<unknown>();
+    const newWrite = Promise.withResolvers<unknown>();
+    const newReview = Promise.withResolvers<Entry[]>();
+    const old = entry({ project: "old", title: "Old project item" });
+    const next = entry({ project: "next", title: "New project item" });
+    const api = {
+      review: vi.fn((project: string) => project === "old" ? Promise.resolve([old]) : newReview.promise),
+      keep: vi.fn((ids: string[]) => ids[0] === old.id ? oldWrite.promise : newWrite.promise),
+    } as unknown as Api;
+    const onChanged = vi.fn();
+    const view = (project: string) => (
+      <I18nProvider lang="en">
+        <ReviewList api={api} project={project} refresh={0} onChanged={onChanged} />
+      </I18nProvider>
+    );
+    const rendered = render(view("old"));
+    await screen.findByText(old.title);
+    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+
+    rendered.rerender(view("next"));
+    expect(screen.queryByText(old.title)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Keep" })).toBeNull();
+    newReview.resolve([next]);
+    await screen.findByText(next.title);
+    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+    expect((screen.getByRole("button", { name: "Keep" }) as HTMLButtonElement).disabled).toBe(true);
+
+    await act(async () => {
+      oldWrite.resolve({ kept: 1 });
+      await oldWrite.promise;
+    });
+    expect(screen.getByText(next.title)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Keep" }) as HTMLButtonElement).disabled).toBe(true);
+
+    await act(async () => {
+      newWrite.resolve({ kept: 1 });
+      await newWrite.promise;
+    });
+    expect(screen.queryByText(next.title)).toBeNull();
+    expect(onChanged).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("automatic saving in the panel", () => {
