@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -28,6 +28,7 @@ describe("MCP server", () => {
     closers = [];
     dir = tmp();
     mkdirSync(join(dir, ".git")); // a real workspace: the cwd fallback only accepts git roots or markers
+    writeFileSync(join(dir, ".git", "HEAD"), "ref: refs/heads/main\n");
     P = normalizeProject(dir);
   });
   afterEach(async () => {

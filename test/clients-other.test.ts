@@ -107,13 +107,13 @@ describe("Codex adapter: other layouts of the same table", () => {
 });
 
 describe("Claude Code adapter", () => {
-  it("claude install calls remove then add with the agent id", () => {
+  it("claude first install adds the server with the agent id without removing anything", () => {
     const host = testHost({ commands: { claude: (args) => ({ code: args[1] === "get" ? 1 : 0 }) } });
     expect(claudeCode.detect(host)).toBe(true);
     expect(claudeCode.install(host).action).toBe("added");
     const cmds = host.calls.map((c) => c.slice(0, 3).join(" "));
-    expect(cmds).toEqual(["claude mcp get", "claude mcp remove", "claude mcp add"]);
-    expect(host.calls[2]).toEqual([
+    expect(cmds).toEqual(["claude mcp get", "claude mcp add"]);
+    expect(host.calls[1]).toEqual([
       "claude", "mcp", "add", "baglam", "-s", "user", "-e", "BAGLAM_AGENT=claude-code", "--", host.nodePath, host.cliPath, "mcp",
     ]);
   });
@@ -126,21 +126,54 @@ describe("Claude Code adapter", () => {
     expect(host.calls).toHaveLength(1);
   });
 
-  it("claude failure is reported, others continue", () => {
+  it("claude restores only the old entry when replacement fails, preserving concurrent unrelated changes", () => {
+    const previous = { type: "stdio", command: "/old node", args: ["/old cli.js", "mcp"], env: { BAGLAM_AGENT: "claude-code" } };
+    let cfg: string;
     const host = testHost({
       commands: {
-        claude: (args) =>
-          args[1] === "add"
-            ? { code: 1, stderr: "boom: config locked\nmore" }
-            : args[1] === "get"
-              ? { code: 0, stdout: "Args: C:/old/dist/mcp.js" }
-              : { code: 0 },
+        claude: (args) => {
+          if (args[1] === "get") return { code: 0, stdout: "Args: C:/old/dist/mcp.js" };
+          if (args[1] === "remove") {
+            writeFileSync(cfg, JSON.stringify({ existing: "changed", mcpServers: { other: { command: "new-other" } } }));
+            return { code: 0 };
+          }
+          return { code: 1, stderr: "boom: config locked\nmore" };
+        },
       },
     });
+    cfg = join(host.home, ".claude.json");
+    const original = { existing: true, mcpServers: { baglam: previous, other: { command: "other" } } };
+    writeFileSync(cfg, JSON.stringify(original));
     const change = claudeCode.install(host);
     expect(change.action).toBe("skipped");
     expect(change.note).toContain("boom: config locked");
-    expect(change.note).toMatch(/previous entry was removed/);
+    expect(change.note).toContain("Restored the previous user entry");
+    expect(JSON.parse(readFileSync(cfg, "utf8"))).toEqual({
+      existing: "changed", mcpServers: { other: { command: "new-other" }, baglam: previous },
+    });
+    expect(JSON.parse(readFileSync(`${cfg}.baglam-backup`, "utf8"))).toEqual(original);
+  });
+
+  it("claude skips a detected entry outside the user file", () => {
+    const host = testHost({ commands: { claude: () => ({ code: 0, stdout: "Args: ./project-mcp.js" }) } });
+    expect(claudeCode.install(host)).toMatchObject({ action: "skipped", note: expect.stringContaining("left unchanged") });
+    expect(host.calls.map((c) => c[2])).toEqual(["get"]);
+  });
+
+  it("claude does not add after a failed remove or overwrite a simultaneous replacement", () => {
+    let cfg: string;
+    const host = testHost({
+      commands: { claude: (args) => {
+        if (args[1] === "get") return { code: 0, stdout: "Args: /old/cli.js" };
+        writeFileSync(cfg, '{"mcpServers":{"baglam":{"command":"updated elsewhere"}}}');
+        return { code: 1, stderr: "busy" };
+      } },
+    });
+    cfg = join(host.home, ".claude.json");
+    writeFileSync(cfg, '{"mcpServers":{"baglam":{"command":"old"}}}');
+    expect(claudeCode.install(host)).toMatchObject({ action: "skipped", note: expect.stringContaining("left unchanged") });
+    expect(host.calls.map((c) => c[2])).toEqual(["get", "remove"]);
+    expect(JSON.parse(readFileSync(cfg, "utf8")).mcpServers.baglam.command).toBe("updated elsewhere");
   });
 
   it("claude missing is not detected", () => {
@@ -157,9 +190,9 @@ describe("Claude Code adapter", () => {
       },
     });
     const cfg = join(host.home, ".claude.json");
-    writeFileSync(cfg, '{"existing":true}\n');
+    writeFileSync(cfg, '{"existing":true,"mcpServers":{"baglam":{"command":"/old/nvm/v22/bin/node"}}}\n');
     expect(claudeCode.install(host).action).toBe("updated");
-    expect(readFileSync(`${cfg}.baglam-backup`, "utf8")).toBe('{"existing":true}\n');
+    expect(readFileSync(`${cfg}.baglam-backup`, "utf8")).toBe('{"existing":true,"mcpServers":{"baglam":{"command":"/old/nvm/v22/bin/node"}}}\n');
     expect(host.calls.map((c) => c.slice(0, 3).join(" "))).toEqual(["claude mcp get", "claude mcp remove", "claude mcp add"]);
   });
 });

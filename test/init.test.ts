@@ -143,6 +143,7 @@ describe("baglam init", () => {
 
   it("refuses a subfolder of an existing project and leaves its records alone", () => {
     mkdirSync(join(dir, ".git"));
+    writeFileSync(join(dir, ".git", "HEAD"), "ref: refs/heads/main\n");
     const sub = join(dir, "packages", "web");
     mkdirSync(sub, { recursive: true });
     const repoWide = store.addApproved({ project: normalizeProject(dir), kind: "fact", title: "Repo", body: "b" }, "human");
@@ -153,6 +154,7 @@ describe("baglam init", () => {
 
   it("--here makes a subfolder its own project without taking the parent's records", () => {
     mkdirSync(join(dir, ".git"));
+    writeFileSync(join(dir, ".git", "HEAD"), "ref: refs/heads/main\n");
     const sub = join(dir, "packages", "web");
     mkdirSync(sub, { recursive: true });
     const repoWide = store.addApproved({ project: normalizeProject(dir), kind: "fact", title: "Repo", body: "b" }, "human");
@@ -204,6 +206,7 @@ describe("baglam init", () => {
     mkdirSync(feature);
     writeFileSync(join(feature, ".git"), "gitdir: ../main/.git/worktrees/feature\n");
     writeFileSync(join(metadata, "commondir"), "../..\n");
+    writeFileSync(join(metadata, "HEAD"), "ref: refs/heads/feature\n");
     runInit(feature, { store, host, local: true });
     const exclude = readFileSync(join(common, "info", "exclude"), "utf8").split(/\r?\n/);
     expect(exclude).toEqual(expect.arrayContaining([".baglam/", "AGENTS.md"]));
@@ -211,6 +214,7 @@ describe("baglam init", () => {
 
   it("--local excludes Bağlam files via .git/info/exclude without touching .gitignore", () => {
     mkdirSync(join(dir, ".git", "info"), { recursive: true });
+    writeFileSync(join(dir, ".git", "HEAD"), "ref: refs/heads/main\n");
     const r = runInit(dir, { store, host, local: true });
     expect(r.excluded).toEqual(expect.arrayContaining([".baglam/", "AGENTS.md", "CLAUDE.md"]));
     const exclude = readFileSync(join(dir, ".git", "info", "exclude"), "utf8");

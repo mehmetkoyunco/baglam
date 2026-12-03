@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -14,6 +14,7 @@ const text = (r: unknown) => (r as { content: { text: string }[] }).content.map(
 async function setup() {
   const dir = mkdtempSync(join(tmpdir(), "baglam-nudge-"));
   mkdirSync(join(dir, ".git"));
+  writeFileSync(join(dir, ".git", "HEAD"), "ref: refs/heads/main\n");
   let now = 1_700_000_000_000;
   const clock = { set: (t: number) => (now = t), get: () => now };
   const store = new ContextStore(":memory:", () => now);
@@ -101,6 +102,7 @@ describe("init git hint", () => {
   it("does not blame the folder when a .git folder exists (git missing or refusing)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "baglam-fakegit-"));
     mkdirSync(join(dir, ".git"));
+    writeFileSync(join(dir, ".git", "HEAD"), "ref: refs/heads/main\n");
     const out: string[] = [];
     await runCli(["init", "--project", dir], { store: new ContextStore(":memory:"), project: "x", user: "u", print: (s) => out.push(s), host: testHost() });
     expect(out.join("\n")).not.toMatch(/not a git repository/);

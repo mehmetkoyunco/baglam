@@ -153,7 +153,7 @@ describe("fastBranch agrees with git", () => {
     mkdirSync(sub);
     expect(fastBranch(sub)).toBe("feature/x");
     execFileSync("git", ["checkout", "-q", "--detach"], { cwd: dir });
-    expect(fastBranch(dir)).toBe("detached");
+    expect(fastBranch(dir)).toMatch(/^detached:[0-9a-f]{24}$/);
     expect(fastBranch(dir)).toBe(currentBranch(dir));
   });
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Api } from "../api";
 import type { Entry } from "../types";
 import { useI18n } from "../i18n";
@@ -6,30 +6,64 @@ import { useToast } from "../toast";
 import { EntryCard } from "./EntryCard";
 
 /** Records autonomous mode shared before the owner looked: keep them or undo. Renders nothing when empty. */
-export function ReviewList(props: { api: Api; project: string | undefined; refresh: number; onChanged: () => void }) {
+export function ReviewList(props: ReviewListProps) {
+  // A project change must remove the old action buttons in that render, not after fetching.
+  const scope = props.project === undefined ? "all" : `project:${props.project}`;
+  return <ProjectReviewList key={scope} {...props} />;
+}
+
+interface ReviewListProps {
+  api: Api;
+  project: string | undefined;
+  refresh: number;
+  onChanged: () => void;
+}
+
+function ProjectReviewList(props: ReviewListProps) {
   const { t } = useI18n();
   const toast = useToast();
   const [items, setItems] = useState<Entry[]>([]);
   const [busy, setBusy] = useState(false);
+  const mounted = useRef(false);
+  const requestVersion = useRef(0);
+  const actionPending = useRef(false);
+
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   useEffect(() => {
+    let active = true;
+    const version = ++requestVersion.current;
+    const accept = (list: Entry[]) => {
+      if (active && mounted.current && version === requestVersion.current) setItems(list);
+    };
     props.api
       .review(props.project)
-      .then(setItems)
-      .catch(() => setItems([]));
-  }, [props.project, props.refresh]);
+      .then(accept)
+      .catch(() => accept([]));
+    return () => { active = false; };
+  }, [props.api, props.project, props.refresh]);
 
   const run = async (fn: () => Promise<unknown>, done: (r: unknown) => string, ids: string[]) => {
+    if (actionPending.current) return;
+    actionPending.current = true;
     setBusy(true);
     try {
       const r = await fn();
-      toast(done(r));
-      setItems((list) => list.filter((e) => !ids.includes(e.id)));
+      if (mounted.current) {
+        // A read started before this write may still return a snapshot containing the old rows.
+        requestVersion.current++;
+        toast(done(r));
+        setItems((list) => list.filter((e) => !ids.includes(e.id)));
+      }
       props.onChanged();
     } catch (err) {
-      toast(t("toast.error", { msg: (err as Error).message }), "error");
+      if (mounted.current) toast(t("toast.error", { msg: (err as Error).message }), "error");
     } finally {
-      setBusy(false);
+      actionPending.current = false;
+      if (mounted.current) setBusy(false);
     }
   };
 

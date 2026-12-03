@@ -6,7 +6,7 @@ import type { HookClient } from "../hooks/normalize.js";
 import { HttpError, route, type Route } from "./http.js";
 import { existsSync } from "node:fs";
 import { gitSnapshot } from "../git.js";
-import { resumePrompt } from "../format.js";
+import { resumePrompt, sharedResumeRecords } from "../format.js";
 import type { PanelContext } from "./server.js";
 
 type Body = Record<string, unknown>;
@@ -231,7 +231,7 @@ export function panelApi(ctx: PanelContext): Route[] {
       if (!handoff) throw new HttpError(404, `no task in progress on ${params.branch}`);
       const git = handoff.dir && existsSync(handoff.dir) ? await gitSnapshot(handoff.dir, handoff.updatedAt) : null;
       const projectName = store.listProjects({ includeArchived: true }).find((p) => p.key === params.project)?.name ?? params.project;
-      const records = store.query({ project: params.project, status: "active", limit: 50 }).items;
+      const records = sharedResumeRecords(store, params.project);
       return { text: resumePrompt({ projectName, dir: handoff.dir, handoff, git, records }) };
     }),
 

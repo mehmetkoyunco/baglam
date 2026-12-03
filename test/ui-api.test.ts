@@ -228,6 +228,19 @@ describe("panel API: handoffs and autonomous mode", () => {
     expect((await h.call("GET", `/api/handoffs/${enc(A)}/nope`)).status).toBe(404);
   });
 
+  it("includes approved shared conventions for the current project in the resume prompt", async () => {
+    h.store.checkpoint({ project: A, branch: "main", agent: "codex", goal: "Document the menu" });
+    const convention = { kind: "convention" as const, body: "Short labels on menu buttons.", sourceAgent: "codex" };
+    h.store.approve(h.store.propose({ ...convention, project: A, title: "Approved menu convention" }).id, "human:ev");
+    h.store.propose({ ...convention, project: A, title: "Draft menu convention" });
+    h.store.approve(h.store.propose({ ...convention, project: "other", title: "Separate project's convention" }).id, "human:ev");
+    const r = await h.call("GET", `/api/handoffs/${A}/main/prompt`);
+    expect(r.status).toBe(200);
+    expect(r.json.text.match(/^- \[convention\] .+$/gm)).toEqual([
+      "- [convention] Approved menu convention: Short labels on menu buttons.",
+    ]);
+  });
+
   it("autonomous switch per project", async () => {
     expect((await h.call("GET", `/api/projects/${enc(A)}/autonomous`)).json).toEqual({ on: false });
     expect((await h.call("POST", `/api/projects/${enc(A)}/autonomous`, { on: true })).json).toEqual({ on: true });
