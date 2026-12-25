@@ -512,7 +512,7 @@ describe("Inbox", () => {
         tokensUsed: 200,
         budgetTokens: 2000,
         activeCount: 1,
-        pendingCount: 0,
+        pendingCount: 2,
         byKind: { decision: 0, convention: 0, preference: 0, fact: 0, warning: 1 },
         expiringSoon: 0,
         handoffCount: 0,
@@ -522,10 +522,11 @@ describe("Inbox", () => {
       capture: async () => true,
     } as Partial<Api>);
 
+    const onOpenInbox = vi.fn();
     render(
       <I18nProvider lang="en">
         <ToastProvider>
-          <Records api={api} project="p" refresh={0} onChanged={() => {}} onOpenBrief={() => {}} />
+          <Records api={api} project="p" refresh={0} onChanged={() => {}} onOpenBrief={() => {}} onOpenInbox={onOpenInbox} />
         </ToastProvider>
       </I18nProvider>,
     );
@@ -534,6 +535,10 @@ describe("Inbox", () => {
     await screen.findByText("10%");
     fireEvent.click(screen.getByRole("button", { name: "#git" }));
     await waitFor(() => expect(recordsFn).toHaveBeenCalledWith(expect.objectContaining({ tag: "git" })));
+    fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
+    await waitFor(() => expect(recordsFn).toHaveBeenLastCalledWith(expect.objectContaining({ tag: "", q: "" })));
+    fireEvent.click(screen.getByRole("button", { name: /Review/ }));
+    expect(onOpenInbox).toHaveBeenCalled();
     cleanup();
 
     render(

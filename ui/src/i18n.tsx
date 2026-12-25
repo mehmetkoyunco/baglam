@@ -264,6 +264,7 @@ const en = {
   "pulse.handoffs": "{n} active handoff(s)",
   "pulse.allClear": "All clear",
   "pulse.pickProject": "Pick a project for token budget",
+  "pulse.reviewInbox": "Review",
   "shortcuts.title": "Keyboard shortcuts",
   "shortcuts.nav": "Navigation",
   "shortcuts.inbox": "Inbox review",
@@ -285,6 +286,7 @@ const en = {
   "keys.reject": "reject",
   "action.close": "Close",
   "action.filterTag": "Filter by #{tag}",
+  "action.resetFilters": "Reset filters",
 };
 
 type Key = keyof typeof en;
@@ -550,6 +552,7 @@ const tr: Record<Key, string> = {
   "pulse.handoffs": "{n} aktif yarım iş",
   "pulse.allClear": "Her şey yolunda",
   "pulse.pickProject": "Token bütçesi için proje seç",
+  "pulse.reviewInbox": "İncele",
   "shortcuts.title": "Klavye kısayolları",
   "shortcuts.nav": "Gezinme",
   "shortcuts.inbox": "Gelen kutusu inceleme",
@@ -571,6 +574,7 @@ const tr: Record<Key, string> = {
   "keys.reject": "reddet",
   "action.close": "Kapat",
   "action.filterTag": "#{tag} etiketiyle filtrele",
+  "action.resetFilters": "Filtreleri sıfırla",
 };
 
 export const dict: Record<Lang, Record<Key, string>> = { en, tr };

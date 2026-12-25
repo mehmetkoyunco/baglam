@@ -5,7 +5,7 @@ import { userInfo } from "node:os";
 import { pathToFileURL } from "node:url";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { ContextStore, KINDS, type Entry, type Kind, type TrustRule } from "./store.js";
-import { day, formatEntry, formatHandoff, resumePrompt, sharedResumeRecords } from "./format.js";
+import { briefBudgetFromEnv, day, formatBrief, formatEntry, formatHandoff, resumePrompt, sharedResumeRecords } from "./format.js";
 import { fastBranch, gitSnapshot } from "./git.js";
 import { findGitWorktree, resolveDbPath } from "./config.js";
 import { resolveProject } from "./project.js";
@@ -41,8 +41,13 @@ Review what agents proposed:
 Manage context yourself:
   add <kind> <title> <body> [--why text] [--tags a,b] [--to agent,agent] [--ttl days] [--replaces id] [--force]
                                       Add an approved record (kind: ${KINDS.join(" | ")})
-  list [--everything]                 Show active records (--everything: all statuses)
+  list [--everything] [--kind k] [--tag t] [--agent id]
+                                      Show active records (--everything: all statuses)
+  search <query> [--kind k] [--tag t] [--agent id] [--all-projects]
+                                      Search active records (supports Turkish folding)
+  brief [--agent id] [--copy]         Show the exact token-budgeted context brief agents receive
   show <id>                           Show one record in full
+  retire <id> [--note text]           Retire an approved record so agents stop seeing it
   projects                            Projects in the database with counts
 
 Continue work across agents:
@@ -135,6 +140,7 @@ export function runCli(argv: string[], ctx: CliContext): number | Promise<number
         everything: { type: "boolean" },
         note: { type: "string" },
         why: { type: "string" },
+        tag: { type: "string" },
         tags: { type: "string" },
         to: { type: "string" },
         ttl: { type: "string" },
@@ -242,14 +248,81 @@ export function runCli(argv: string[], ctx: CliContext): number | Promise<number
         return 0;
       }
       case "list": {
-        const items = o.everything
-          ? ctx.store.all(project)
-          : ctx.store.all(project).filter((e) => e.status === "approved" && (!e.expiresAt || e.expiresAt > Date.now()));
+        const kind = o.kind ? (KINDS.includes(o.kind as Kind) ? (o.kind as Kind) : (() => { throw new Error(`kind must be one of: ${KINDS.join(", ")}`); })()) : undefined;
+        const { items } = ctx.store.query({
+          project,
+          status: o.everything ? undefined : "active",
+          kind,
+          tag: o.tag,
+          agent: o.agent,
+          limit: 500,
+        });
         if (!items.length) {
           print(`No records for ${project}.`);
           return 0;
         }
         for (const e of items) print(formatEntry(e) + "\n");
+        return 0;
+      }
+      case "search": {
+        const text = args.join(" ").trim();
+        if (!text) throw new Error("give a search query: baglam search <query>");
+        const kind = o.kind ? (KINDS.includes(o.kind as Kind) ? (o.kind as Kind) : (() => { throw new Error(`kind must be one of: ${KINDS.join(", ")}`); })()) : undefined;
+        const { items, total } = ctx.store.query({
+          project: reviewProject,
+          status: o.everything ? undefined : "active",
+          kind,
+          tag: o.tag,
+          agent: o.agent,
+          text,
+          limit: 100,
+        });
+        if (!items.length) {
+          print(`No matches for "${text}".`);
+          return 0;
+        }
+        for (const e of items) print(formatEntry(e) + "\n");
+        print(`${items.length} of ${total} match(es) for "${text}".`);
+        return 0;
+      }
+      case "brief": {
+        const agent = o.agent?.trim() || "*";
+        const row = ctx.store.listProjects({ includeArchived: true }).find((p) => p.key === project);
+        const name = row?.name ?? basename(project);
+        const visible = ctx.store.visible(project, agent, { limit: 150, byPriority: true });
+        const total = ctx.store.countVisible(project, agent, 1000);
+        const handoffs = ctx.store.listHandoffs(project).filter((h) => h.status !== "done");
+        const dir = o.project ?? row?.path ?? process.cwd();
+        const branch = handoffs.length ? fastBranch(dir) : "-";
+        const live = handoffs.find((h) => h.branch === branch) ?? handoffs[0];
+        const otherBranches = handoffs.filter((h) => h !== live);
+        const text = formatBrief({
+          project: { key: project, name, dir: row?.path ?? dir, initialized: true, anchor: "marker" },
+          agent: agent === "*" ? "any-agent" : agent,
+          entries: visible,
+          pendingCount: ctx.store.pending(project).length,
+          budgetTokens: briefBudgetFromEnv(),
+          total,
+          totalCapped: total >= 1000,
+          ...(live ? { handoff: { live, git: null, otherBranches } } : {}),
+        });
+        if (o.copy) {
+          const host = ctx.host ?? realHost();
+          if (copyToClipboard(host, text)) {
+            print("Copied the context brief to the clipboard.");
+          } else {
+            print("Could not reach the clipboard; here is the context brief:\n");
+            print(text.trimEnd());
+          }
+          return 0;
+        }
+        print(text.trimEnd());
+        return 0;
+      }
+      case "retire": {
+        if (args.length !== 1) throw new Error("give exactly one id");
+        const e = ctx.store.retire(args[0], user, o.note);
+        print(`retired ${e.id}  ${e.title}`);
         return 0;
       }
       case "show": {

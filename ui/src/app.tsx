@@ -331,6 +331,7 @@ export function App() {
                 openAddSignal={openAddSignal}
                 onConsumedAdd={() => setOpenAddSignal(0)}
                 onOpenBrief={() => setBriefOpen(true)}
+                onOpenInbox={() => go("inbox")}
               />
             )}
             {screen === "projects" && (

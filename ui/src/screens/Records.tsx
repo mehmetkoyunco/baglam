@@ -24,6 +24,7 @@ export function Records(props: {
   openAddSignal?: number;
   onConsumedAdd?: () => void;
   onOpenBrief?: () => void;
+  onOpenInbox?: () => void;
 }) {
   const { t } = useI18n();
   const toast = useToast();
@@ -257,6 +258,11 @@ export function Records(props: {
             <div class="pulse-card">
               <div class="pulse-head">
                 <span>{t("pulse.pending")}</span>
+                {pulse.pendingCount > 0 && props.onOpenInbox && (
+                  <button type="button" class="id-btn" onClick={props.onOpenInbox}>
+                    {t("pulse.reviewInbox")} →
+                  </button>
+                )}
               </div>
               <div class="pulse-val">{pulse.pendingCount}</div>
               <div class="pulse-sub">
@@ -352,6 +358,21 @@ export function Records(props: {
             </option>
           ))}
         </select>
+        {(q || kind || agent || tag || status !== "active") && (
+          <button
+            type="button"
+            class="btn"
+            onClick={() => {
+              setQ("");
+              setKind("");
+              setAgent("");
+              setTag("");
+              setStatus("active");
+            }}
+          >
+            {t("action.resetFilters")}
+          </button>
+        )}
       </div>
 
       {visible === null ? (
