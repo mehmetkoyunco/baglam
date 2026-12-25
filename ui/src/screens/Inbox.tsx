@@ -7,6 +7,7 @@ import { useToast } from "../toast";
 import { EntryCard } from "../components/EntryCard";
 import { EditForm } from "../components/EditForm";
 import { FlowMark } from "../components/FlowMark";
+import { SkeletonList } from "../components/SkeletonList";
 
 type Mode = { kind: "idle" } | { kind: "edit"; id: string; secrets?: SecretFinding[] } | { kind: "approve" | "reject"; id: string; note: string };
 
@@ -111,7 +112,7 @@ export function Inbox(props: { api: Api; project: string | undefined; refresh: n
     cardRefs.current[selected]?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
   }, [selected]);
 
-  if (items === null) return <p class="muted">{t("loading")}</p>;
+  if (items === null) return <SkeletonList label={t("loading")} />;
 
   return (
     <section>
@@ -154,7 +155,12 @@ export function Inbox(props: { api: Api; project: string | undefined; refresh: n
         </div>
       ) : (
         <>
-          <p class="muted small keys">{t("keys.hint")}</p>
+          <div class="keys-bar" aria-label={t("keys.hint")}>
+            <span><kbd>J</kbd>/<kbd>K</kbd> {t("keys.move")}</span>
+            <span><kbd>A</kbd> {t("keys.approve")}</span>
+            <span><kbd>E</kbd> {t("keys.edit")}</span>
+            <span><kbd>R</kbd> {t("keys.reject")}</span>
+          </div>
           <div class="list">
             {items.map((e, i) => (
               <div key={e.id} ref={(el) => {

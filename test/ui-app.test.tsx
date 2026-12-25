@@ -3,7 +3,11 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { act, render, screen, fireEvent, waitFor, cleanup } from "@testing-library/preact";
 import { dict, historyLabel, pickLanguage, translator, I18nProvider } from "../ui/src/i18n.js";
 import { Records } from "../ui/src/screens/Records.js";
+import { Settings } from "../ui/src/screens/Settings.js";
 import { EntryCard } from "../ui/src/components/EntryCard.js";
+import { CommandPalette } from "../ui/src/components/CommandPalette.js";
+import { BriefModal } from "../ui/src/components/BriefModal.js";
+import { ShortcutsModal } from "../ui/src/components/ShortcutsModal.js";
 import { Inbox } from "../ui/src/screens/Inbox.js";
 import { App } from "../ui/src/app.js";
 import { ApiError, type Api } from "../ui/src/api.js";
@@ -421,5 +425,125 @@ describe("Inbox", () => {
         expect.objectContaining({ project: "p", title: "New rule", supersedes: "c200", tags: ["api"] }),
       ),
     );
+  });
+
+  it("CommandPalette searches records and triggers actions, BriefModal previews agent brief, and ShortcutsModal renders keys", async () => {
+    const hit = entry({ id: "c300", status: "approved", title: "Strict TypeScript", body: "Always enable strict mode." });
+    const onJumpRecord = vi.fn();
+    const onNavigate = vi.fn();
+    const onClose = vi.fn();
+    const brief = vi.fn(async (_project?: string, agent?: string) => ({
+      project: { key: "p", name: "App", path: "/repo" },
+      agent: agent ?? "*",
+      text: `# Shared project context\nYou are: ${agent ?? "any-agent"}\nStrict TypeScript`,
+      tokensUsed: 180,
+      budgetTokens: 2000,
+      activeCount: 1,
+      pendingCount: 0,
+      byKind: { decision: 1, convention: 0, preference: 0, fact: 0, warning: 0 },
+      expiringSoon: 0,
+      handoffCount: 0,
+    }));
+    const api = fakeApi([], {
+      records: async () => ({ items: [hit], total: 1 }),
+      brief,
+    } as Partial<Api>);
+
+    render(
+      <I18nProvider lang="en">
+        <ToastProvider>
+          <CommandPalette
+            api={api}
+            project="p"
+            projects={[{ key: "p", name: "App", path: "/repo", archived: false, approved: 1, pending: 0, lastActivity: null }]}
+            theme="system"
+            onClose={onClose}
+            onNavigate={onNavigate}
+            onSelectProject={() => {}}
+            onJumpRecord={onJumpRecord}
+            onNewRecord={() => {}}
+            onOpenBrief={() => {}}
+            onOpenShortcuts={() => {}}
+            onCycleTheme={() => {}}
+            onToggleLang={() => {}}
+          />
+        </ToastProvider>
+      </I18nProvider>,
+    );
+
+    const search = screen.getByPlaceholderText("Search records, jump to a screen, or run an action…");
+    fireEvent.input(search, { target: { value: "Strict" } });
+    fireEvent.click(await screen.findByText("Strict TypeScript"));
+    expect(onJumpRecord).toHaveBeenCalledWith(expect.objectContaining({ id: "c300" }));
+    cleanup();
+
+    render(
+      <I18nProvider lang="en">
+        <ToastProvider>
+          <BriefModal api={api} project="p" onClose={() => {}} />
+        </ToastProvider>
+      </I18nProvider>,
+    );
+    await screen.findByText(/~180 \/ 2000 tokens/);
+    fireEvent.change(screen.getByLabelText("Preview as"), { target: { value: "codex" } });
+    await waitFor(() => expect(brief).toHaveBeenCalledWith("p", "codex"));
+    cleanup();
+
+    render(
+      <I18nProvider lang="en">
+        <ShortcutsModal onClose={() => {}} />
+      </I18nProvider>,
+    );
+    expect(screen.getByText("Keyboard shortcuts")).toBeTruthy();
+    expect(screen.getByText("Open command palette")).toBeTruthy();
+  });
+
+  it("Records renders Memory Pulse, kind filter pills, and clickable tags; Settings supports theme selection", async () => {
+    const rec = entry({ id: "c400", status: "approved", kind: "warning", title: "Never push force", body: "Protect main.", tags: ["git"] });
+    const recordsFn = vi.fn(async () => ({ items: [rec], total: 1 }));
+    const onTheme = vi.fn();
+    const api = fakeApi([], {
+      records: recordsFn,
+      recordAgents: async () => ["claude-code"],
+      brief: async () => ({
+        project: { key: "p", name: "App", path: "/repo" },
+        agent: "*",
+        text: "# brief",
+        tokensUsed: 200,
+        budgetTokens: 2000,
+        activeCount: 1,
+        pendingCount: 0,
+        byKind: { decision: 0, convention: 0, preference: 0, fact: 0, warning: 1 },
+        expiringSoon: 0,
+        handoffCount: 0,
+      }),
+      trust: async () => [],
+      autonomous: async () => false,
+      capture: async () => true,
+    } as Partial<Api>);
+
+    render(
+      <I18nProvider lang="en">
+        <ToastProvider>
+          <Records api={api} project="p" refresh={0} onChanged={() => {}} onOpenBrief={() => {}} />
+        </ToastProvider>
+      </I18nProvider>,
+    );
+
+    await screen.findByText("Never push force");
+    await screen.findByText("10%");
+    fireEvent.click(screen.getByRole("button", { name: "#git" }));
+    await waitFor(() => expect(recordsFn).toHaveBeenCalledWith(expect.objectContaining({ q: "git" })));
+    cleanup();
+
+    render(
+      <I18nProvider lang="en">
+        <ToastProvider>
+          <Settings api={api} project="p" projectName={() => "App"} tools={[]} lang="en" onLang={() => {}} theme="system" onTheme={onTheme} refresh={0} />
+        </ToastProvider>
+      </I18nProvider>,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Light" }));
+    expect(onTheme).toHaveBeenCalledWith("light");
   });
 });

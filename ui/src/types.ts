@@ -104,9 +104,23 @@ export interface Tool {
 
 export interface Overview {
   user: string;
+  version?: string;
   projects: ProjectRow[];
   pendingTotal: number;
   tools: Tool[];
+}
+
+export interface BriefPreview {
+  project: { key: string; name: string; path: string | null } | null;
+  agent: string;
+  text: string | null;
+  tokensUsed: number;
+  budgetTokens: number;
+  activeCount: number;
+  pendingCount: number;
+  byKind: Record<Kind, number>;
+  expiringSoon: number;
+  handoffCount: number;
 }
 
 export interface SecretFinding {

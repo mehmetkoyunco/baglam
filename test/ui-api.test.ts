@@ -427,4 +427,46 @@ describe("panel API: automatic saving", () => {
       await h.close();
     }
   });
+
+  it("returns version in overview and live agent brief + memory stats from /api/brief", async () => {
+    const h = await apiHarness();
+    try {
+      h.store.touchProject({ key: A, name: "Brief App", dir: "c:/work/brief" });
+      h.store.addApproved({ project: A, kind: "decision", title: "Use SQLite", body: "Store everything locally in SQLite.", ttlDays: 3 }, "owner");
+      h.store.addApproved({ project: A, kind: "convention", title: "Codex rule", body: "Only for Codex.", audience: ["codex"] }, "owner");
+      h.store.propose({ project: A, kind: "fact", title: "Pending item", body: "Waiting for review.", sourceAgent: "claude-code" });
+
+      const ov = await h.call("GET", "/api/overview");
+      expect(ov.status).toBe(200);
+      expect(ov.json.version).toMatch(/^\d+\.\d+\.\d+/);
+
+      // Aggregate brief (no project) returns global counts without brief text.
+      const agg = await h.call("GET", "/api/brief");
+      expect(agg.status).toBe(200);
+      expect(agg.json.project).toBeNull();
+      expect(agg.json.text).toBeNull();
+      expect(agg.json.activeCount).toBe(2);
+      expect(agg.json.pendingCount).toBe(1);
+      expect(agg.json.byKind.decision).toBe(1);
+      expect(agg.json.byKind.convention).toBe(1);
+      expect(agg.json.expiringSoon).toBe(1);
+
+      // Project brief respects target agent audience filtering.
+      const forClaude = await h.call("GET", `/api/brief?project=${encodeURIComponent(A)}&agent=claude-code`);
+      expect(forClaude.status).toBe(200);
+      expect(forClaude.json.text).toContain("Use SQLite");
+      expect(forClaude.json.text).not.toContain("Codex rule");
+      expect(forClaude.json.tokensUsed).toBeGreaterThan(0);
+      expect(forClaude.json.budgetTokens).toBeGreaterThanOrEqual(200);
+
+      const forCodex = await h.call("GET", `/api/brief?project=${encodeURIComponent(A)}&agent=codex`);
+      expect(forCodex.status).toBe(200);
+      expect(forCodex.json.text).toContain("Use SQLite");
+      expect(forCodex.json.text).toContain("Codex rule");
+
+      expect((await h.call("GET", "/api/brief?project=nonexistent")).status).toBe(404);
+    } finally {
+      await h.close();
+    }
+  });
 });

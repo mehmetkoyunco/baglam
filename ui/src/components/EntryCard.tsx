@@ -8,6 +8,7 @@ export function EntryCard(props: {
   selected?: boolean;
   children?: ComponentChildren;
   onSelect?: () => void;
+  onTagClick?: (tag: string) => void;
 }) {
   const { t } = useI18n();
   const e = props.entry;
@@ -35,11 +36,26 @@ export function EntryCard(props: {
       )}
       {(e.tags.length > 0 || !e.audience.includes("*") || e.expiresAt || e.supersedes) && (
         <div class="card-facts">
-          {e.tags.map((tag) => (
-            <span key={tag} class="tag">
-              #{tag}
-            </span>
-          ))}
+          {e.tags.map((tag) =>
+            props.onTagClick ? (
+              <button
+                key={tag}
+                type="button"
+                class="tag tag-btn"
+                title={t("action.filterTag", { tag })}
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  props.onTagClick?.(tag);
+                }}
+              >
+                #{tag}
+              </button>
+            ) : (
+              <span key={tag} class="tag">
+                #{tag}
+              </span>
+            ),
+          )}
           {!e.audience.includes("*") && <span class="fact">{t("card.onlyFor", { agents: e.audience.join(", ") })}</span>}
           {e.expiresAt && <span class="fact">{t("card.expires", { when: relativeTime(t, e.expiresAt) })}</span>}
           {e.supersedes && <span class="fact">{t("card.replaces", { id: e.supersedes })}</span>}

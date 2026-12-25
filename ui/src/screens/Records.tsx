@@ -1,31 +1,43 @@
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Api, RecordQuery } from "../api";
 import { ApiError } from "../api";
-import { KINDS, KNOWN_AGENTS, type Entry, type HistoryEvent, type NewEntryInput, type ProjectRow, type SecretFinding } from "../types";
+import { KINDS, KNOWN_AGENTS, type BriefPreview, type Entry, type HistoryEvent, type NewEntryInput, type ProjectRow, type SecretFinding } from "../types";
 import { historyLabel, relativeTime, useI18n } from "../i18n";
 import { useToast } from "../toast";
 import { EntryCard } from "../components/EntryCard";
 import { EditForm } from "../components/EditForm";
 import { AddForm } from "../components/AddForm";
 import { FlowMark } from "../components/FlowMark";
+import { SkeletonList } from "../components/SkeletonList";
 
 const PAGE = 30;
 const STATUS_FILTERS = ["active", "proposed", "rejected", "superseded", "retired"] as const;
 
-export function Records(props: { api: Api; project: string | undefined; projects?: ProjectRow[]; refresh: number; onChanged: () => void }) {
+export function Records(props: {
+  api: Api;
+  project: string | undefined;
+  projects?: ProjectRow[];
+  refresh: number;
+  onChanged: () => void;
+  initialQuery?: string;
+  openAddSignal?: number;
+  onOpenBrief?: () => void;
+}) {
   const { t } = useI18n();
   const toast = useToast();
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(props.initialQuery ?? "");
   const [kind, setKind] = useState<RecordQuery["kind"]>("");
   const [status, setStatus] = useState<RecordQuery["status"]>("active");
   const [agent, setAgent] = useState("");
   const [agents, setAgents] = useState<string[]>([]);
+  const [pulse, setPulse] = useState<BriefPreview | null>(null);
   const [retiring, setRetiring] = useState<{ entry: Entry; note: string } | null>(null);
   const [items, setItems] = useState<Entry[] | null>(null);
   const [total, setTotal] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
   const [history, setHistory] = useState<{ id: string; events: HistoryEvent[] } | null>(null);
   const latest = useRef(0);
+  const searchRef = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState<{ entry: Entry; secrets?: SecretFinding[] } | null>(null);
   const [adding, setAdding] = useState<{ secrets?: SecretFinding[]; similar?: Entry[] } | null>(null);
   const [replacing, setReplacing] = useState<{ entry: Entry; secrets?: SecretFinding[]; similar?: Entry[] } | null>(null);
@@ -33,6 +45,45 @@ export function Records(props: { api: Api; project: string | undefined; projects
 
   const availableProjects = props.projects ?? [];
   const canAdd = !!(props.project || availableProjects.length > 0);
+
+  useEffect(() => {
+    if (props.initialQuery !== undefined) setQ(props.initialQuery);
+  }, [props.initialQuery]);
+
+  useEffect(() => {
+    if (props.openAddSignal && canAdd) {
+      setEditing(null);
+      setRetiring(null);
+      setReplacing(null);
+      setAdding({});
+    }
+  }, [props.openAddSignal, canAdd]);
+
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== "/" || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      const el = ev.target;
+      if (el instanceof HTMLElement && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
+      ev.preventDefault();
+      searchRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    const fn = props.api.brief;
+    if (!fn) return;
+    fn(props.project)
+      .then((res) => {
+        if (live) setPulse(res);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [props.project, props.refresh, props.api]);
 
   useLayoutEffect(() => {
     setAgent("");
@@ -179,8 +230,83 @@ export function Records(props: { api: Api; project: string | undefined; projects
           onCancel={() => setAdding(null)}
         />
       )}
+      {pulse && (
+        <>
+          <div class="pulse-grid" aria-label={t("pulse.active")}>
+            <div class="pulse-card">
+              <div class="pulse-head">
+                <span>{t("pulse.active")}</span>
+              </div>
+              <div class="pulse-val">{pulse.activeCount}</div>
+              <div class="pulse-sub">
+                {pulse.expiringSoon > 0
+                  ? t("pulse.expiring", { n: pulse.expiringSoon })
+                  : pulse.handoffCount > 0
+                    ? t("pulse.handoffs", { n: pulse.handoffCount })
+                    : t("pulse.allClear")}
+              </div>
+            </div>
+            <div class="pulse-card">
+              <div class="pulse-head">
+                <span>{t("pulse.pending")}</span>
+              </div>
+              <div class="pulse-val">{pulse.pendingCount}</div>
+              <div class="pulse-sub">
+                {pulse.handoffCount > 0 ? t("pulse.handoffs", { n: pulse.handoffCount }) : t("pulse.allClear")}
+              </div>
+            </div>
+            <div class="pulse-card">
+              <div class="pulse-head">
+                <span>{t("pulse.budget")}</span>
+                {props.project && props.onOpenBrief && (
+                  <button type="button" class="id-btn" onClick={props.onOpenBrief}>
+                    {t("brief.button")} →
+                  </button>
+                )}
+              </div>
+              {props.project ? (
+                <>
+                  <div class="pulse-val">{Math.min(100, Math.round((pulse.tokensUsed / Math.max(1, pulse.budgetTokens)) * 100))}%</div>
+                  <div class="pulse-sub">{t("brief.tokens", { used: pulse.tokensUsed, budget: pulse.budgetTokens })}</div>
+                  <div class="token-bar">
+                    <div
+                      class={
+                        pulse.tokensUsed / Math.max(1, pulse.budgetTokens) >= 0.9
+                          ? "token-fill is-danger"
+                          : pulse.tokensUsed / Math.max(1, pulse.budgetTokens) >= 0.7
+                            ? "token-fill is-warn"
+                            : "token-fill"
+                      }
+                      style={`width:${Math.min(100, Math.round((pulse.tokensUsed / Math.max(1, pulse.budgetTokens)) * 100))}%`}
+                    />
+                  </div>
+                </>
+              ) : (
+                <div class="pulse-sub">{t("pulse.pickProject")}</div>
+              )}
+            </div>
+          </div>
+          {pulse.activeCount > 0 && (
+            <div class="kind-pills">
+              {KINDS.filter((k) => pulse.byKind[k] > 0).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  class={`kind-pill${kind === k ? " on" : ""}`}
+                  onClick={() => setKind((cur) => (cur === k ? "" : k))}
+                >
+                  <span class={`kind-dot kind-dot-${k}`} aria-hidden="true" />
+                  <span>{t(`kind.${k}`)}</span>
+                  <span class="muted">{pulse.byKind[k]}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
       <div class="filters">
         <input
+          ref={searchRef}
           class="search"
           type="search"
           placeholder={t("field.search")}
@@ -215,7 +341,7 @@ export function Records(props: { api: Api; project: string | undefined; projects
       </div>
 
       {visible === null ? (
-        <p class="muted">{t("loading")}</p>
+        <SkeletonList label={t("loading")} />
       ) : visible.length === 0 ? (
         <div class="empty small-empty">
           <FlowMark />
@@ -226,7 +352,7 @@ export function Records(props: { api: Api; project: string | undefined; projects
           <p class="muted small">{t("records.count", { n: total })}</p>
           <div class="list">
             {visible.map((e) => (
-              <EntryCard key={e.id} entry={e}>
+              <EntryCard key={e.id} entry={e} onTagClick={(tag) => setQ(tag)}>
                 {editing?.entry.id === e.id ? (
                   <EditForm
                     entry={e}

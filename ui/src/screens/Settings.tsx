@@ -5,6 +5,7 @@ import { relativeTime, useI18n, type Lang } from "../i18n";
 import { useToast } from "../toast";
 import { AutonomousSwitch } from "../components/AutonomousSwitch";
 import { AutoCaptureSwitch } from "../components/AutoCaptureSwitch";
+import type { Theme } from "../components/CommandPalette";
 
 function downloadText(filename: string, content: string, mime: string) {
   const blob = new Blob([content], { type: mime });
@@ -25,6 +26,8 @@ export function Settings(props: {
   tools: Tool[];
   lang: Lang;
   onLang: (lang: Lang) => void;
+  theme?: Theme;
+  onTheme?: (theme: Theme) => void;
   onChanged?: () => void;
   refresh: number;
 }) {
@@ -37,6 +40,8 @@ export function Settings(props: {
   const [perm, setPerm] = useState(typeof Notification === "undefined" ? "unsupported" : Notification.permission);
   const [transferBusy, setTransferBusy] = useState(false);
   const [importSummary, setImportSummary] = useState<ImportSummary | null>(null);
+  const [lastImportPayload, setLastImportPayload] = useState<unknown>(null);
+  const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   async function doExport(format: "json" | "md") {
@@ -52,20 +57,12 @@ export function Settings(props: {
     }
   }
 
-  async function doImport(file: File | undefined) {
-    if (!file) return;
+  async function runImport(parsed: unknown, force = false) {
     setTransferBusy(true);
     try {
-      const raw = await file.text();
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(raw);
-      } catch {
-        toast(t("settings.backup.invalidJson"), "error");
-        return;
-      }
-      const res = await props.api.importData(parsed);
+      const res = await props.api.importData(parsed, force);
       setImportSummary(res);
+      setLastImportPayload(res.blocked.length > 0 ? parsed : null);
       if (res.blocked.length) {
         toast(t("toast.importBlocked", { n: res.imported, blocked: res.blocked.length }));
       } else {
@@ -78,6 +75,19 @@ export function Settings(props: {
       setTransferBusy(false);
       if (fileRef.current) fileRef.current.value = "";
     }
+  }
+
+  async function doImport(file: File | undefined) {
+    if (!file) return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(await file.text());
+    } catch {
+      toast(t("settings.backup.invalidJson"), "error");
+      if (fileRef.current) fileRef.current.value = "";
+      return;
+    }
+    await runImport(parsed, false);
   }
 
   const load = () =>
@@ -261,15 +271,69 @@ export function Settings(props: {
             onChange={(e) => void doImport(e.currentTarget.files?.[0])}
           />
         </div>
+        <div
+          class={`dropzone small muted${dragging ? " is-drag" : ""}`}
+          role="button"
+          tabIndex={0}
+          onClick={() => fileRef.current?.click()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              fileRef.current?.click();
+            }
+          }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            void doImport(e.dataTransfer?.files?.[0]);
+          }}
+        >
+          {t("settings.backup.dropHint")}
+        </div>
         {!props.project && <p class="muted small">{t("settings.backup.mdNeedsProject")}</p>}
         {importSummary && (
           <div class="import-summary small">
             <p>{t("settings.backup.summary", { imported: importSummary.imported, skipped: importSummary.skipped, handoffs: importSummary.handoffs })}</p>
-            {importSummary.blocked.length > 0 && <p class="warn">{t("settings.backup.blockedNote", { n: importSummary.blocked.length })}</p>}
+            {importSummary.blocked.length > 0 && (
+              <div class="warn">
+                <p>{t("settings.backup.blockedNote", { n: importSummary.blocked.length })}</p>
+                {lastImportPayload !== null && (
+                  <div class="actions">
+                    <button type="button" class="btn btn-danger" disabled={transferBusy} onClick={() => void runImport(lastImportPayload, true)}>
+                      {t("settings.backup.forceImport")}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             {importSummary.failures.length > 0 && <p class="warn">{t("settings.backup.failedNote", { n: importSummary.failures.length })}</p>}
           </div>
         )}
       </div>
+
+      {props.onTheme && (
+        <div class="panel">
+          <h2>{t("settings.theme.title")}</h2>
+          <div class="segmented" role="radiogroup" aria-label={t("settings.theme.title")}>
+            {(["system", "dark", "light"] as Theme[]).map((mode) => (
+              <button
+                key={mode}
+                role="radio"
+                aria-checked={(props.theme ?? "system") === mode}
+                class={(props.theme ?? "system") === mode ? "on" : ""}
+                onClick={() => props.onTheme?.(mode)}
+              >
+                {t(`settings.theme.${mode}`)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div class="panel">
         <h2>{t("settings.notify.title")}</h2>

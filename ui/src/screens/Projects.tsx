@@ -4,6 +4,7 @@ import type { ProjectRow } from "../types";
 import { relativeTime, useI18n } from "../i18n";
 import { useToast } from "../toast";
 import { FlowMark } from "../components/FlowMark";
+import { SkeletonList } from "../components/SkeletonList";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -46,7 +47,7 @@ export function Projects(props: { api: Api; refresh: number; onChanged: () => vo
         </label>
       </div>
       {rows === null ? (
-        <p class="muted">{t("loading")}</p>
+        <SkeletonList label={t("loading")} />
       ) : rows.length === 0 ? (
         <div class="empty small-empty">
           <FlowMark />

@@ -7,9 +7,11 @@ All notable changes to Bağlam. The format follows [Keep a Changelog](https://ke
 ## [1.1.0] - 2026-12-25
 
 ### Added
+- **Command Palette (`⌘K` / `Ctrl+K`) & global shortcuts (`?`, `N`, `/`, `G` + `I/R/P/S`):** instant record search, project switching, screen navigation, theme cycling, and quick actions from anywhere in the panel.
+- **Live Agent Brief Preview & Memory Pulse:** inspect the exact token-budgeted MCP context brief any agent receives (`GET /api/brief`), monitor token budget usage, expiring records, active handoffs, and filter Records by clickable kind breakdown pills or `#tags`.
 - **Add & Replace records in the panel:** create approved records directly from the Records screen (with tags, target agents, optional expiry, secret checks and look-alike warnings), and supersede any approved record inline while preserving its full history.
-- **Panel backup & transfer:** export JSON backups or readable `CONTEXT.md` files and merge JSON backups back in directly from Settings.
-- **Panel UX polish:** click any record ID to copy it, open a project directly from Projects, cleanly styled expired-session view and inline tag/audience fields.
+- **Panel backup & transfer:** export JSON backups or readable `CONTEXT.md` files, drag-and-drop JSON backups to merge them non-destructively, and optionally override secret-blocked items inline.
+- **Appearance switcher & UX polish:** manual Dark / Light / System theme control, live SSE status & version footer, skeleton shimmer loaders, `<kbd>` shortcut keycaps, clickable copy-to-clipboard record IDs, and direct project navigation.
 
 ### Security
 - Update `cross-spawn` (>=7.1.2) and `hono` (>=4.13.28) to resolve production dependency advisories, enforce patched `cross-spawn` (>=7.1.1) in package smoke tests, and audit production dependencies in CI.

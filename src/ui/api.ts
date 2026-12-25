@@ -6,8 +6,9 @@ import type { HookClient } from "../hooks/normalize.js";
 import { HttpError, route, type Route } from "./http.js";
 import { existsSync } from "node:fs";
 import { gitSnapshot } from "../git.js";
-import { resumePrompt, sharedResumeRecords } from "../format.js";
+import { briefBudgetFromEnv, formatBrief, resumePrompt, sharedResumeRecords } from "../format.js";
 import { exportJson, exportMarkdown, importJson } from "../portable.js";
+import { VERSION } from "../version.js";
 import type { PanelContext } from "./server.js";
 
 type Body = Record<string, unknown>;
@@ -98,6 +99,7 @@ export function panelApi(ctx: PanelContext): Route[] {
       const seen = store.hookSeen();
       return {
         user,
+        version: VERSION,
         projects,
         pendingTotal: projects.reduce((n, p) => n + p.pending, 0),
         tools: probeTools(query.get("fresh") === "1").map((t) => ({
@@ -347,5 +349,76 @@ export function panelApi(ctx: PanelContext): Route[] {
       if (b.data === undefined) throw new HttpError(400, "data is required");
       return importJson(store, b.data, { force: b.force === true, by: user, source: "panel" });
     }, { maxBody: 10_000_000 }),
+
+    // ---- Live agent brief preview & memory pulse stats ----
+
+    route("GET", "/api/brief", async ({ query }) => {
+      const projectKey = query.get("project") || undefined;
+      const agent = query.get("agent")?.trim() || "*";
+      const budgetTokens = briefBudgetFromEnv();
+      const now = Date.now();
+      const weekMs = 7 * 24 * 3_600_000;
+      const byKind: Record<Kind, number> = { decision: 0, convention: 0, preference: 0, fact: 0, warning: 0 };
+
+      if (!projectKey) {
+        const allProjects = store.listProjects();
+        const active = store.query({ status: "active", limit: 2000, offset: 0 });
+        let expiringSoon = 0;
+        for (const e of active.items) {
+          byKind[e.kind]++;
+          if (e.expiresAt && e.expiresAt - now <= weekMs && e.expiresAt > now) expiringSoon++;
+        }
+        const handoffCount = store.listHandoffs().filter((h) => h.status !== "done").length;
+        return {
+          project: null,
+          agent,
+          text: null,
+          tokensUsed: 0,
+          budgetTokens,
+          activeCount: active.total,
+          pendingCount: allProjects.reduce((n, p) => n + p.pending, 0),
+          byKind,
+          expiringSoon,
+          handoffCount,
+        };
+      }
+
+      const row = store.listProjects({ includeArchived: true }).find((p) => p.key === projectKey);
+      if (!row) throw new HttpError(404, `unknown project ${projectKey}`);
+
+      const visible = store.visible(projectKey, agent, { limit: 200 });
+      const activeAll = store.query({ project: projectKey, status: "active", limit: 2000, offset: 0 });
+      let expiringSoon = 0;
+      for (const e of activeAll.items) {
+        byKind[e.kind]++;
+        if (e.expiresAt && e.expiresAt - now <= weekMs && e.expiresAt > now) expiringSoon++;
+      }
+
+      const handoffs = store.listHandoffs(projectKey).filter((h) => h.status !== "done");
+      const live = handoffs[0];
+      const git = live?.dir && existsSync(live.dir) ? await gitSnapshot(live.dir, live.updatedAt) : null;
+      const text = formatBrief({
+        project: { key: row.key, name: row.name, dir: row.path ?? "", initialized: true, anchor: "marker" },
+        agent: agent === "*" ? "any-agent" : agent,
+        entries: visible,
+        pendingCount: row.pending,
+        budgetTokens,
+        total: activeAll.total,
+        ...(live ? { handoff: { live, git, otherBranches: handoffs.slice(1) } } : {}),
+      });
+
+      return {
+        project: { key: row.key, name: row.name, path: row.path },
+        agent,
+        text,
+        tokensUsed: Math.ceil(text.length / 4),
+        budgetTokens,
+        activeCount: activeAll.total,
+        pendingCount: row.pending,
+        byKind,
+        expiringSoon,
+        handoffCount: handoffs.length,
+      };
+    }),
   ];
 }

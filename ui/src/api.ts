@@ -1,4 +1,5 @@
 import type {
+  BriefPreview,
   Entry,
   EntryPatch,
   ExportPayload,
@@ -98,6 +99,8 @@ export const api = {
     call<ExportPayload>("GET", `/api/export${qs({ format, project })}`),
   importData: (data: unknown, force = false) =>
     call<ImportSummary>("POST", "/api/import", { data, ...(force ? { force: true } : {}) }),
+  brief: (project?: string, agent?: string) =>
+    call<BriefPreview>("GET", `/api/brief${qs({ project, agent })}`),
 };
 
 export type Api = typeof api;
