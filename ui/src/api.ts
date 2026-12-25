@@ -1,4 +1,19 @@
-import type { Entry, EntryPatch, GitSnapshot, Handoff, HistoryEvent, Kind, Overview, PendingEntry, ProjectRow, Status, TrustRule } from "./types";
+import type {
+  Entry,
+  EntryPatch,
+  ExportPayload,
+  GitSnapshot,
+  Handoff,
+  HistoryEvent,
+  ImportSummary,
+  Kind,
+  NewEntryInput,
+  Overview,
+  PendingEntry,
+  ProjectRow,
+  Status,
+  TrustRule,
+} from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -45,6 +60,7 @@ export const api = {
   overview: () => call<Overview>("GET", "/api/overview"),
   projects: (archived = false) => call<{ items: ProjectRow[] }>("GET", `/api/projects${archived ? "?archived=1" : ""}`).then((r) => r.items),
   pending: (project?: string) => call<{ items: PendingEntry[] }>("GET", `/api/pending${qs({ project })}`).then((r) => r.items),
+  addEntry: (input: NewEntryInput) => call<Entry>("POST", "/api/entries", input),
   approve: (id: string, note?: string) => call<Entry>("POST", `/api/entries/${id}/approve`, { note }),
   reject: (id: string, note?: string) => call<Entry>("POST", `/api/entries/${id}/reject`, { note }),
   edit: (id: string, patch: EntryPatch, opts: { base: Required<EntryPatch>; approve?: boolean; force?: boolean }) =>
@@ -78,6 +94,10 @@ export const api = {
     call<{ on: boolean }>("POST", `/api/projects/${encodeURIComponent(key)}/capture`, { on }).then((r) => r.on),
   setAutonomous: (key: string, on: boolean) =>
     call<{ on: boolean }>("POST", `/api/projects/${encodeURIComponent(key)}/autonomous`, { on }).then((r) => r.on),
+  exportData: (format: "json" | "md", project?: string) =>
+    call<ExportPayload>("GET", `/api/export${qs({ format, project })}`),
+  importData: (data: unknown, force = false) =>
+    call<ImportSummary>("POST", "/api/import", { data, ...(force ? { force: true } : {}) }),
 };
 
 export type Api = typeof api;

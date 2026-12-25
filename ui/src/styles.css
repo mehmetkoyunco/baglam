@@ -611,10 +611,80 @@ textarea {
   gap: 0.25rem;
   margin-top: 0.6rem;
 }
-.field > span {
+fieldset.field {
+  border: 0;
+  padding: 0;
+  margin: 0.6rem 0 0;
+  min-width: 0;
+}
+.field > span,
+fieldset.field > legend {
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--muted);
+  padding: 0;
+}
+.add-card {
+  margin-bottom: 1rem;
+}
+.add-card::before {
+  --stripe: var(--accent);
+}
+.ttl-field {
+  width: 11rem;
+}
+.id-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--r-small);
+  padding: 0.15rem 0.45rem;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  color: var(--faint);
+  cursor: pointer;
+  transition: color 150ms var(--ease), border-color 150ms var(--ease), background 150ms var(--ease);
+}
+.id-btn:hover {
+  color: var(--text);
+  background: var(--hover-bg);
+  border-color: var(--border-strong);
+}
+.expired-screen {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 2rem 1rem;
+  background-image: var(--page-glow);
+  background-repeat: no-repeat;
+  background-size: 100% 640px;
+}
+.expired-card {
+  max-width: 30rem;
+  width: 100%;
+  text-align: center;
+  padding: 2rem 1.75rem;
+}
+.expired-card::before {
+  display: none;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.backup-actions {
+  margin-top: 0.7rem;
+}
+.import-summary {
+  margin-top: 0.65rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border);
 }
 .field input {
   width: 100%;

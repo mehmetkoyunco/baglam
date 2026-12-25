@@ -326,4 +326,105 @@ describe("panel API: automatic saving", () => {
       await h2.close();
     }
   });
+
+  it("creates approved records, guards secrets and look-alikes, and replaces existing records", async () => {
+    const h = await apiHarness();
+    try {
+      h.store.touchProject({ key: A, name: "app", dir: "c:/work/app" });
+      const created = await h.call("POST", "/api/entries", {
+        project: A,
+        kind: "decision",
+        title: "Use PostgreSQL 16",
+        body: "Primary database is PostgreSQL 16.",
+        rationale: "JSONB and transactional DDL",
+        tags: ["db", "infra"],
+        audience: ["claude-code", "codex"],
+        ttlDays: 90,
+      });
+      expect(created.status).toBe(200);
+      expect(created.json.status).toBe("approved");
+      expect(created.json.tags).toEqual(["db", "infra"]);
+      expect(created.json.audience).toEqual(["claude-code", "codex"]);
+      expect(created.json.expiresAt).toBeTypeOf("number");
+
+      // Secret check returns 409 with findings unless forced.
+      const secret = await h.call("POST", "/api/entries", {
+        project: A,
+        kind: "warning",
+        title: "Key note",
+        body: "Do not use AKIAIOSFODNN7EXAMPLE in prod",
+      });
+      expect(secret.status).toBe(409);
+      expect(secret.json.secrets.length).toBeGreaterThan(0);
+
+      // Look-alike check returns 409 with similar records unless forced or replacing.
+      const dup = await h.call("POST", "/api/entries", {
+        project: A,
+        kind: "decision",
+        title: "Use PostgreSQL 16",
+        body: "Primary database is PostgreSQL 16 in production.",
+      });
+      expect(dup.status).toBe(409);
+      expect(dup.json.similar[0].id).toBe(created.json.id);
+
+      // Replacing supersedes the old record atomically.
+      const replaced = await h.call("POST", "/api/entries", {
+        project: A,
+        kind: "decision",
+        title: "Use PostgreSQL 17",
+        body: "Upgraded primary database to PostgreSQL 17.",
+        supersedes: created.json.id,
+      });
+      expect(replaced.status).toBe(200);
+      expect(replaced.json.supersedes).toBe(created.json.id);
+      expect(h.store.get(created.json.id)?.status).toBe("superseded");
+      expect(h.store.get(created.json.id)?.supersededBy).toBe(replaced.json.id);
+
+      // Invalid ttlDays is rejected.
+      expect((await h.call("POST", "/api/entries", { project: A, kind: "fact", title: "T", body: "B", ttlDays: 0 })).status).toBe(400);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it("exports JSON and Markdown backups and imports JSON backups cleanly", async () => {
+    const h = await apiHarness();
+    try {
+      h.store.touchProject({ key: A, name: "My App", dir: "c:/work/app" });
+      const added = h.store.addApproved({ project: A, kind: "warning", title: "Read-only prod", body: "Never migrate prod from agent." }, "owner");
+
+      // Markdown requires a project.
+      expect((await h.call("GET", "/api/export?format=md")).status).toBe(400);
+      const md = await h.call("GET", `/api/export?format=md&project=${encodeURIComponent(A)}`);
+      expect(md.status).toBe(200);
+      expect(md.json.filename).toBe("my-app-CONTEXT.md");
+      expect(md.json.content).toContain("Read-only prod");
+
+      const jsonExp = await h.call("GET", `/api/export?format=json&project=${encodeURIComponent(A)}`);
+      expect(jsonExp.status).toBe(200);
+      expect(jsonExp.json.filename).toMatch(/^baglam-my-app-\d{4}-\d{2}-\d{2}\.json$/);
+      const parsed = JSON.parse(jsonExp.json.content);
+      expect(parsed.entries).toHaveLength(1);
+      expect(parsed.entries[0].id).toBe(added.id);
+
+      // Re-importing into the same store skips existing records without error.
+      const reimport = await h.call("POST", "/api/import", { data: parsed });
+      expect(reimport.status).toBe(200);
+      expect(reimport.json.imported).toBe(0);
+      expect(reimport.json.skipped).toBe(1);
+
+      // Importing into a fresh store restores the record.
+      const h2 = await apiHarness();
+      try {
+        const restored = await h2.call("POST", "/api/import", { data: parsed });
+        expect(restored.status).toBe(200);
+        expect(restored.json.imported).toBe(1);
+        expect(h2.store.get(added.id)?.title).toBe("Read-only prod");
+      } finally {
+        await h2.close();
+      }
+    } finally {
+      await h.close();
+    }
+  });
 });

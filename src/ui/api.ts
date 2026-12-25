@@ -7,6 +7,7 @@ import { HttpError, route, type Route } from "./http.js";
 import { existsSync } from "node:fs";
 import { gitSnapshot } from "../git.js";
 import { resumePrompt, sharedResumeRecords } from "../format.js";
+import { exportJson, exportMarkdown, importJson } from "../portable.js";
 import type { PanelContext } from "./server.js";
 
 type Body = Record<string, unknown>;
@@ -119,6 +120,39 @@ export function panelApi(ctx: PanelContext): Route[] {
     route("GET", "/api/pending", ({ query }) => ({
       items: store.pending(query.get("project") || undefined).map(withSimilar),
     })),
+
+    route("POST", "/api/entries", ({ body }) => {
+      const b = obj(body);
+      const project = str(b.project, "project")!;
+      const kind = kindOf(b.kind);
+      if (!kind) throw new HttpError(400, `kind must be one of: ${KINDS.join(", ")}`);
+      const title = str(b.title, "title")!;
+      const content = str(b.body, "body")!;
+      const rationale = str(b.rationale, "rationale", { optional: true });
+      const tags = strList(b.tags, "tags");
+      const audience = strList(b.audience, "audience");
+      const supersedes = str(b.supersedes, "supersedes", { optional: true });
+      let ttlDays: number | undefined;
+      if (b.ttlDays !== undefined && b.ttlDays !== null && b.ttlDays !== "") {
+        const n = Number(b.ttlDays);
+        if (!Number.isInteger(n) || n < 1 || n > 3650) {
+          throw new HttpError(400, "ttlDays must be a whole number between 1 and 3650");
+        }
+        ttlDays = n;
+      }
+      const force = b.force === true;
+      const secrets = scanEntryFields({ title, body: content, rationale, tags, audience });
+      if (secrets.length && !force) {
+        throw new HttpError(409, "This looks like it contains a secret. Confirm to save it anyway.", { secrets });
+      }
+      if (!force && !supersedes) {
+        const similar = store.findSimilar(project, { title, body: content }, { kind, limit: 3 });
+        if (similar.length) {
+          throw new HttpError(409, "This looks similar to an existing record. Confirm to keep both, or replace the existing one.", { similar });
+        }
+      }
+      return store.addApproved({ project, kind, title, body: content, rationale, tags, audience, ttlDays, supersedes }, user);
+    }),
 
     route("POST", "/api/entries/:id/approve", ({ params, body }) =>
       store.approve(params.id, user, str(obj(body).note, "note", { optional: true })),
@@ -284,5 +318,34 @@ export function panelApi(ctx: PanelContext): Route[] {
       if (!store.removeTrustRule(params.id)) throw new HttpError(404, `no trust rule ${params.id}`);
       return { ok: true };
     }),
+
+    // ---- Export & import ----
+
+    route("GET", "/api/export", ({ query }) => {
+      const format = query.get("format") || "json";
+      if (format !== "json" && format !== "md") throw new HttpError(400, "format must be json or md");
+      const project = query.get("project") || undefined;
+      if (format === "md") {
+        if (!project) throw new HttpError(400, "choose a project to export Markdown");
+        const projectName = store.listProjects({ includeArchived: true }).find((p) => p.key === project)?.name ?? "project";
+        const slug = projectName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "context";
+        return { format: "md", filename: `${slug}-CONTEXT.md`, content: exportMarkdown(store, project) };
+      }
+      const data = exportJson(store, { project });
+      const date = new Date().toISOString().slice(0, 10);
+      const suffix = project
+        ? (store.listProjects({ includeArchived: true }).find((p) => p.key === project)?.name ?? "project")
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-|-$/g, "") || "project"
+        : "all";
+      return { format: "json", filename: `baglam-${suffix}-${date}.json`, content: JSON.stringify(data, null, 2) };
+    }),
+
+    route("POST", "/api/import", ({ body }) => {
+      const b = obj(body);
+      if (b.data === undefined) throw new HttpError(400, "data is required");
+      return importJson(store, b.data, { force: b.force === true, by: user, source: "panel" });
+    }, { maxBody: 10_000_000 }),
   ];
 }

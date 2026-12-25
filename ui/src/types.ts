@@ -123,5 +123,34 @@ export interface EntryPatch {
   kind?: Kind;
 }
 
+export interface NewEntryInput {
+  project: string;
+  kind: Kind;
+  title: string;
+  body: string;
+  rationale?: string;
+  tags?: string[];
+  audience?: string[];
+  ttlDays?: number;
+  supersedes?: string;
+  force?: boolean;
+}
+
+export interface ExportPayload {
+  format: "json" | "md";
+  filename: string;
+  content: string;
+}
+
+export interface ImportSummary {
+  imported: number;
+  approvedNow: number;
+  handoffs: number;
+  autonomousInFile: string[];
+  skipped: number;
+  failures: { id: string; reason: string }[];
+  blocked: { id: string; findings: SecretFinding[] }[];
+}
+
 /** Agent ids `baglam setup` writes; offered as choices for trust rules. */
 export const KNOWN_AGENTS = ["claude-code", "codex", "antigravity", "gemini-cli", "cursor", "windsurf", "vscode"];

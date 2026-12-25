@@ -1,10 +1,22 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { Api } from "../api";
-import { KINDS, KNOWN_AGENTS, type Kind, type Tool, type TrustRule } from "../types";
+import { KINDS, KNOWN_AGENTS, type ImportSummary, type Kind, type Tool, type TrustRule } from "../types";
 import { relativeTime, useI18n, type Lang } from "../i18n";
 import { useToast } from "../toast";
 import { AutonomousSwitch } from "../components/AutonomousSwitch";
 import { AutoCaptureSwitch } from "../components/AutoCaptureSwitch";
+
+function downloadText(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export function Settings(props: {
   api: Api;
@@ -23,6 +35,50 @@ export function Settings(props: {
   const [agent, setAgent] = useState("");
   const [kind, setKind] = useState<Kind | "">("");
   const [perm, setPerm] = useState(typeof Notification === "undefined" ? "unsupported" : Notification.permission);
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [importSummary, setImportSummary] = useState<ImportSummary | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  async function doExport(format: "json" | "md") {
+    setTransferBusy(true);
+    try {
+      const payload = await props.api.exportData(format, props.project);
+      downloadText(payload.filename, payload.content, format === "json" ? "application/json;charset=utf-8" : "text/markdown;charset=utf-8");
+      toast(t("toast.exported", { file: payload.filename }));
+    } catch (err) {
+      toast(t("toast.error", { msg: (err as Error).message }), "error");
+    } finally {
+      setTransferBusy(false);
+    }
+  }
+
+  async function doImport(file: File | undefined) {
+    if (!file) return;
+    setTransferBusy(true);
+    try {
+      const raw = await file.text();
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        toast(t("settings.backup.invalidJson"), "error");
+        return;
+      }
+      const res = await props.api.importData(parsed);
+      setImportSummary(res);
+      if (res.blocked.length) {
+        toast(t("toast.importBlocked", { n: res.imported, blocked: res.blocked.length }));
+      } else {
+        toast(t("toast.imported", { n: res.imported, skipped: res.skipped }));
+      }
+      props.onChanged?.();
+    } catch (err) {
+      toast(t("toast.error", { msg: (err as Error).message }), "error");
+    } finally {
+      setTransferBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  }
 
   const load = () =>
     props.api
@@ -180,6 +236,38 @@ export function Settings(props: {
               );
             })}
           </ul>
+        )}
+      </div>
+
+      <div class="panel">
+        <h2>{t("settings.backup.title")}</h2>
+        <p class="muted">{t("settings.backup.body")}</p>
+        <div class="actions backup-actions">
+          <button class="btn" disabled={transferBusy} onClick={() => void doExport("json")}>
+            {t("action.exportJson")}
+          </button>
+          <button class="btn" disabled={transferBusy || !props.project} onClick={() => void doExport("md")}>
+            {t("action.exportMd")}
+          </button>
+          <button class="btn btn-quiet" disabled={transferBusy} onClick={() => fileRef.current?.click()}>
+            {t("action.importJson")}
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".json,application/json"
+            aria-label={t("action.importJson")}
+            class="sr-only"
+            onChange={(e) => void doImport(e.currentTarget.files?.[0])}
+          />
+        </div>
+        {!props.project && <p class="muted small">{t("settings.backup.mdNeedsProject")}</p>}
+        {importSummary && (
+          <div class="import-summary small">
+            <p>{t("settings.backup.summary", { imported: importSummary.imported, skipped: importSummary.skipped, handoffs: importSummary.handoffs })}</p>
+            {importSummary.blocked.length > 0 && <p class="warn">{t("settings.backup.blockedNote", { n: importSummary.blocked.length })}</p>}
+            {importSummary.failures.length > 0 && <p class="warn">{t("settings.backup.failedNote", { n: importSummary.failures.length })}</p>}
+          </div>
         )}
       </div>
 

@@ -32,8 +32,10 @@ function installedVersions(tree, name, versions = new Set()) {
 }
 
 function patchedCrossSpawn(version) {
-  const parts = /^(\d+)\.(\d+)\.\d+$/.exec(version);
-  return !!parts && (Number(parts[1]) > 7 || (Number(parts[1]) === 7 && Number(parts[2]) >= 1));
+  const parts = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  if (!parts) return false;
+  const [major, minor, patch] = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
+  return major > 7 || (major === 7 && (minor > 1 || (minor === 1 && patch >= 1)));
 }
 
 let failed = 0;
@@ -53,7 +55,7 @@ try {
     { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   ));
   const crossSpawn = [...installedVersions(dependencyTree, "cross-spawn")];
-  check("packaged install resolves patched cross-spawn (>=7.1.0)", crossSpawn.length > 0 && crossSpawn.every(patchedCrossSpawn),
+  check("packaged install resolves patched cross-spawn (>=7.1.1)", crossSpawn.length > 0 && crossSpawn.every(patchedCrossSpawn),
     crossSpawn.join(", ") || "not present");
 
   const pkgDir = win ? join(prefix, "node_modules", "baglam") : join(prefix, "lib", "node_modules", "baglam");

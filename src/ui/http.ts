@@ -17,10 +17,11 @@ export interface Route {
   pattern: RegExp;
   keys: string[];
   handler: Handler;
+  maxBody?: number;
 }
 
 /** "/api/entries/:id/approve" → route matching that path, capturing :id. */
-export function route(method: string, path: string, handler: Handler): Route {
+export function route(method: string, path: string, handler: Handler, opts: { maxBody?: number } = {}): Route {
   const keys: string[] = [];
   const pattern = new RegExp(
     "^" +
@@ -30,7 +31,7 @@ export function route(method: string, path: string, handler: Handler): Route {
       }) +
       "$",
   );
-  return { method, pattern, keys, handler };
+  return { method, pattern, keys, handler, maxBody: opts.maxBody };
 }
 
 /** An error with an HTTP status and optional JSON details. */
@@ -79,13 +80,13 @@ export function sendText(res: ServerResponse, status: number, text: string, type
 
 const MAX_BODY = 1_000_000;
 
-export async function readJson(req: IncomingMessage): Promise<unknown> {
+export async function readJson(req: IncomingMessage, maxBody = MAX_BODY): Promise<unknown> {
   if (req.method === "GET" || req.method === "HEAD") return undefined;
   let size = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY) throw new HttpError(413, "request body too large");
+    if (size > maxBody) throw new HttpError(413, "request body too large");
     chunks.push(chunk as Buffer);
   }
   if (!size) return {};

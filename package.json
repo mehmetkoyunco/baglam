@@ -1,6 +1,6 @@
 {
   "name": "baglam",
-  "version": "1.0.6",
+  "version": "1.1.0",
   "description": "Shared, human-approved project memory and seamless handoff for AI coding agents (Claude Code, Codex, Cursor, Antigravity, Gemini CLI, VS Code, Windsurf) over MCP. Local-first.",
   "keywords": [
     "mcp",
@@ -17,13 +17,13 @@
   ],
   "license": "MIT",
   "author": "Bağlam contributors",
-  "homepage": "https://github.com/Mehmet274634/baglam#readme",
+  "homepage": "https://github.com/mehmetkoyunco/baglam#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Mehmet274634/baglam.git"
+    "url": "git+https://github.com/mehmetkoyunco/baglam.git"
   },
   "bugs": {
-    "url": "https://github.com/Mehmet274634/baglam/issues"
+    "url": "https://github.com/mehmetkoyunco/baglam/issues"
   },
   "type": "module",
   "bin": {

@@ -55,8 +55,7 @@ cd site && npm run build   # Astro build + site checks (links, EN/TR parity, no 
 
 - npm: the published stable release is `1.0.1`. Stable releases use the default `latest` tag.
   Use an explicit `--tag next` for prereleases. Verify with `npm view baglam dist-tags` and a clean installation of `baglam@latest`.
-- GitHub: `Mehmet274634/baglam`, branch `main`. Remote URL carries the user name
-  (`https://Mehmet274634@github.com/...`) because a cached credential belongs to another account.
+- GitHub: `mehmetkoyunco/baglam`, branch `main`.
 - CI (`.github/workflows/ci.yml`): macOS, Linux, Windows × Node 22/24 plus a site job; the perf step
   is skipped on Windows. Anonymous GitHub API is rate-limited; read the Actions page in a browser.
 - Website: Vercel project imported from GitHub, root directory `site`; **every push to `main`

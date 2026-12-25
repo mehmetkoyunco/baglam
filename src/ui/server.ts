@@ -180,7 +180,7 @@ export async function startPanel(o: PanelOptions): Promise<Panel> {
         .find((x) => x.m);
       if (!match) return sendJson(res, 404, { error: "no such endpoint" });
       try {
-        const body = await readJson(req);
+        const body = await readJson(req, match.r.maxBody);
         const params = Object.fromEntries(match.r.keys.map((k, i) => [k, decodeURIComponent(match.m![i + 1])]));
         const result = await match.r.handler({ req, res, params, query: url.searchParams, body });
         if (!res.headersSent) sendJson(res, 200, result ?? { ok: true });

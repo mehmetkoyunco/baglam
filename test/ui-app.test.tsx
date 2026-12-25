@@ -359,4 +359,67 @@ describe("Inbox", () => {
     );
     expect(await screen.findByText(/Nothing to review/)).toBeTruthy();
   });
+
+  it("Records screen adds a new record and handles secret and similar warnings", async () => {
+    const existing = entry({ id: "c100", status: "approved", title: "Use Postgres", body: "Primary DB is Postgres 16." });
+    const addEntry = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError(409, "similar", { similar: [existing] }))
+      .mockResolvedValueOnce(entry({ id: "c101", status: "approved", title: "Use Postgres 17", supersedes: "c100" }));
+    const api = fakeApi([], {
+      records: async () => ({ items: [existing], total: 1 }),
+      recordAgents: async () => ["claude-code"],
+      addEntry,
+    } as Partial<Api>);
+
+    render(
+      <I18nProvider lang="en">
+        <ToastProvider>
+          <Records api={api} project="p" refresh={0} onChanged={() => {}} />
+        </ToastProvider>
+      </I18nProvider>,
+    );
+
+    await screen.findByText("Use Postgres");
+    fireEvent.click(screen.getByRole("button", { name: "+ Add record" }));
+    fireEvent.input(screen.getByLabelText("Title"), { target: { value: "Use Postgres 17" } });
+    fireEvent.input(screen.getByLabelText("Content"), { target: { value: "Upgraded to Postgres 17." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    const replaceBtn = await screen.findByRole("button", { name: "Replace c100" });
+    fireEvent.click(replaceBtn);
+    await waitFor(() =>
+      expect(addEntry).toHaveBeenLastCalledWith(
+        expect.objectContaining({ project: "p", title: "Use Postgres 17", supersedes: "c100" }),
+      ),
+    );
+  });
+
+  it("Records screen replaces an approved record inline", async () => {
+    const existing = entry({ id: "c200", status: "approved", title: "Old rule", body: "Old body", tags: ["api"] });
+    const addEntry = vi.fn(async () => entry({ id: "c201", status: "approved", title: "New rule", supersedes: "c200" }));
+    const api = fakeApi([], {
+      records: async () => ({ items: [existing], total: 1 }),
+      recordAgents: async () => ["claude-code"],
+      addEntry,
+    } as Partial<Api>);
+
+    render(
+      <I18nProvider lang="en">
+        <ToastProvider>
+          <Records api={api} project="p" refresh={0} onChanged={() => {}} />
+        </ToastProvider>
+      </I18nProvider>,
+    );
+
+    await screen.findByText("Old rule");
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+    fireEvent.input(screen.getByLabelText("Title"), { target: { value: "New rule" } });
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+    await waitFor(() =>
+      expect(addEntry).toHaveBeenCalledWith(
+        expect.objectContaining({ project: "p", title: "New rule", supersedes: "c200", tags: ["api"] }),
+      ),
+    );
+  });
 });

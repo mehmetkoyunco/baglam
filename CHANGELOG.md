@@ -4,6 +4,20 @@ All notable changes to Bağlam. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-25
+
+### Added
+- **Add & Replace records in the panel:** create approved records directly from the Records screen (with tags, target agents, optional expiry, secret checks and look-alike warnings), and supersede any approved record inline while preserving its full history.
+- **Panel backup & transfer:** export JSON backups or readable `CONTEXT.md` files and merge JSON backups back in directly from Settings.
+- **Panel UX polish:** click any record ID to copy it, open a project directly from Projects, cleanly styled expired-session view and inline tag/audience fields.
+
+### Security
+- Update `cross-spawn` (>=7.1.2) and `hono` (>=4.13.28) to resolve production dependency advisories, enforce patched `cross-spawn` (>=7.1.1) in package smoke tests, and audit production dependencies in CI.
+
+### Fixed
+- Keep handoffs separate across detached Git worktrees, scope project review and resume prompts properly, preserve trust rules when rekeying projects, and restore the previous Claude Code MCP config if replacement fails.
+- Update repository URLs to `mehmetkoyunco/baglam`.
+
 ## [1.0.6] - 2026-11-29
 
 ### Fixed

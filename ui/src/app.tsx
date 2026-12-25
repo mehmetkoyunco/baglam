@@ -126,7 +126,16 @@ export function App() {
     document.title = pendingHere ? `(${pendingHere}) Bağlam` : "Bağlam";
   }, [pendingHere]);
 
-  if (expired) return <main><p role="alert">{t("session.expired")}</p></main>;
+  if (expired) {
+    return (
+      <main class="expired-screen">
+        <div class="card expired-card">
+          <h1>Bağlam</h1>
+          <p role="alert">{t("session.expired")}</p>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <I18nProvider lang={lang}>
@@ -197,8 +206,8 @@ export function App() {
                 <Inbox api={api} project={project} refresh={refresh} onChanged={changed} />
               </>
             )}
-            {screen === "records" && <Records api={api} project={project} refresh={refresh} onChanged={changed} />}
-            {screen === "projects" && <Projects api={api} refresh={refresh} onChanged={changed} />}
+            {screen === "records" && <Records api={api} project={project} projects={projects} refresh={refresh} onChanged={changed} />}
+            {screen === "projects" && <Projects api={api} refresh={refresh} onChanged={changed} onOpen={(key) => { setProject(key); go("records"); }} />}
             {screen === "settings" && (
               <Settings
                 api={api}

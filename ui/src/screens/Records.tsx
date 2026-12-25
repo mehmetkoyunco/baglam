@@ -1,17 +1,18 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Api, RecordQuery } from "../api";
 import { ApiError } from "../api";
-import { KINDS, KNOWN_AGENTS, type Entry, type HistoryEvent, type SecretFinding } from "../types";
+import { KINDS, KNOWN_AGENTS, type Entry, type HistoryEvent, type NewEntryInput, type ProjectRow, type SecretFinding } from "../types";
 import { historyLabel, relativeTime, useI18n } from "../i18n";
 import { useToast } from "../toast";
 import { EntryCard } from "../components/EntryCard";
 import { EditForm } from "../components/EditForm";
+import { AddForm } from "../components/AddForm";
 import { FlowMark } from "../components/FlowMark";
 
 const PAGE = 30;
 const STATUS_FILTERS = ["active", "proposed", "rejected", "superseded", "retired"] as const;
 
-export function Records(props: { api: Api; project: string | undefined; refresh: number; onChanged: () => void }) {
+export function Records(props: { api: Api; project: string | undefined; projects?: ProjectRow[]; refresh: number; onChanged: () => void }) {
   const { t } = useI18n();
   const toast = useToast();
   const [q, setQ] = useState("");
@@ -26,12 +27,19 @@ export function Records(props: { api: Api; project: string | undefined; refresh:
   const [history, setHistory] = useState<{ id: string; events: HistoryEvent[] } | null>(null);
   const latest = useRef(0);
   const [editing, setEditing] = useState<{ entry: Entry; secrets?: SecretFinding[] } | null>(null);
+  const [adding, setAdding] = useState<{ secrets?: SecretFinding[]; similar?: Entry[] } | null>(null);
+  const [replacing, setReplacing] = useState<{ entry: Entry; secrets?: SecretFinding[]; similar?: Entry[] } | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const availableProjects = props.projects ?? [];
+  const canAdd = !!(props.project || availableProjects.length > 0);
 
   useLayoutEffect(() => {
     setAgent("");
     setAgents([]);
     setRetiring(null);
+    setAdding(null);
+    setReplacing(null);
   }, [props.project]);
 
   useLayoutEffect(() => {
@@ -62,6 +70,7 @@ export function Records(props: { api: Api; project: string | undefined; refresh:
     setItems(null);
     setEditing(null);
     setRetiring(null);
+    setReplacing(null);
     setOpen(null);
   }, [props.project, q, kind, status, agent]);
 
@@ -99,8 +108,41 @@ export function Records(props: { api: Api; project: string | undefined; refresh:
     }
   }
 
+  async function submitNew(input: NewEntryInput, mode: "add" | "replace") {
+    setBusy(true);
+    try {
+      await props.api.addEntry(input);
+      toast(input.supersedes ? t("toast.replaced") : t("toast.added"));
+      setAdding(null);
+      setReplacing(null);
+      props.onChanged();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        const secrets = Array.isArray(err.data.secrets) ? (err.data.secrets as SecretFinding[]) : undefined;
+        const similar = Array.isArray(err.data.similar) ? (err.data.similar as Entry[]) : undefined;
+        if (secrets || similar) {
+          if (mode === "add") setAdding({ secrets, similar });
+          else setReplacing((active) => (active ? { ...active, secrets, similar } : active));
+          return;
+        }
+      }
+      toast(t("toast.error", { msg: (err as Error).message }), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function copyId(id: string) {
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(id)
+        .then(() => toast(t("toast.copiedId")))
+        .catch(() => {});
+    }
+  }
+
   // A refresh fetches page one. Keep an open form mounted even if its row moved to a later page.
-  const pinned = editing?.entry ?? retiring?.entry;
+  const pinned = editing?.entry ?? retiring?.entry ?? replacing?.entry;
   const visible = items && pinned && !items.some((e) => e.id === pinned.id) ? [...items, pinned] : items;
   return (
     <section>
@@ -109,7 +151,34 @@ export function Records(props: { api: Api; project: string | undefined; refresh:
           <h1>{t("records.title")}</h1>
           <p class="muted">{t("records.subtitle")}</p>
         </div>
+        {canAdd ? (
+          <button
+            class="btn btn-primary"
+            disabled={busy}
+            onClick={() => {
+              setEditing(null);
+              setRetiring(null);
+              setReplacing(null);
+              setAdding((cur) => (cur ? null : {}));
+            }}
+          >
+            {adding ? t("action.cancel") : t("action.addRecord")}
+          </button>
+        ) : (
+          <span class="muted small">{t("records.needProject")}</span>
+        )}
       </div>
+      {adding && (
+        <AddForm
+          project={props.project}
+          projects={availableProjects}
+          busy={busy}
+          secrets={adding.secrets}
+          similar={adding.similar}
+          onSubmit={(input) => submitNew(input, "add")}
+          onCancel={() => setAdding(null)}
+        />
+      )}
       <div class="filters">
         <input
           class="search"
@@ -181,22 +250,40 @@ export function Records(props: { api: Api; project: string | undefined; refresh:
                       <button class="btn" type="button" onClick={() => setRetiring(null)}>{t("action.cancel")}</button>
                     </div>
                   </form>
+                ) : replacing?.entry.id === e.id ? (
+                  <AddForm
+                    project={e.project}
+                    projects={availableProjects}
+                    replaces={e}
+                    busy={busy}
+                    secrets={replacing.secrets}
+                    similar={replacing.similar}
+                    onSubmit={(input) => submitNew(input, "replace")}
+                    onCancel={() => setReplacing(null)}
+                  />
                 ) : (
                   <div class="actions">
                     <button class="btn btn-quiet" onClick={() => setOpen(open === e.id ? null : e.id)} aria-expanded={open === e.id}>
                       {open === e.id ? t("action.hide") : t("action.details")}
                     </button>
                     {(e.status === "approved" || e.status === "proposed") && (
-                      <button class="btn btn-quiet" disabled={busy} onClick={() => { setRetiring(null); setEditing({ entry: e }); }}>
+                      <button class="btn btn-quiet" disabled={busy} onClick={() => { setRetiring(null); setReplacing(null); setEditing({ entry: e }); }}>
                         {t("action.edit")}
                       </button>
                     )}
                     {e.status === "approved" && (
-                      <button class="btn btn-quiet" disabled={busy} onClick={() => { setEditing(null); setRetiring({ entry: e, note: "" }); }}>
+                      <button class="btn btn-quiet" disabled={busy} onClick={() => { setEditing(null); setRetiring(null); setAdding(null); setReplacing({ entry: e }); }}>
+                        {t("action.replace")}
+                      </button>
+                    )}
+                    {e.status === "approved" && (
+                      <button class="btn btn-quiet" disabled={busy} onClick={() => { setEditing(null); setReplacing(null); setRetiring({ entry: e, note: "" }); }}>
                         {t("action.retire")}
                       </button>
                     )}
-                    <code class="id">{e.id}</code>
+                    <button type="button" class="id id-btn" title={t("action.copyId")} onClick={() => copyId(e.id)}>
+                      {e.id}
+                    </button>
                   </div>
                 )}
                 {open === e.id && (
