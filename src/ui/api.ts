@@ -219,6 +219,7 @@ export function panelApi(ctx: PanelContext): Route[] {
         status: status as Status | "active" | undefined,
         kind: kindOf(query.get("kind")),
         agent: query.get("agent") || undefined,
+        tag: query.get("tag") || undefined,
         text: query.get("q") || undefined,
         limit: intParam(query, "limit", 50, 200),
         offset: intParam(query, "offset", 0, 1_000_000),

@@ -1194,25 +1194,6 @@ fieldset.field > legend {
   .row {
     flex-wrap: wrap;
   }
-  .rail-foot,
-  .topbar-brief-label {
-    display: none;
-  }
-  .pulse-grid {
-    grid-template-columns: 1fr;
-  }
-  .modal-backdrop {
-    padding: 0.75rem;
-    align-items: flex-start;
-  }
-  .modal,
-  .palette {
-    margin-top: 2rem;
-    max-height: calc(100vh - 4rem);
-  }
-  .shortcuts-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* Pro Max UI: keycaps, topbar actions, rail footer, Memory Pulse, modals, Command Palette, skeletons, dropzone */
@@ -1669,4 +1650,27 @@ kbd {
 .dropzone.is-drag {
   border-color: var(--accent);
   background: var(--accent-soft);
+}
+
+/* Mobile overrides placed after Pro Max rules so media query wins the cascade */
+@media (max-width: 760px) {
+  .rail-foot,
+  .topbar-brief-label {
+    display: none;
+  }
+  .pulse-grid {
+    grid-template-columns: 1fr;
+  }
+  .modal-backdrop {
+    padding: 0.75rem;
+    align-items: flex-start;
+  }
+  .modal,
+  .palette {
+    margin-top: 1.5rem;
+    max-height: calc(100vh - 3rem);
+  }
+  .shortcuts-grid {
+    grid-template-columns: 1fr;
+  }
 }

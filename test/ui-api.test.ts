@@ -464,6 +464,13 @@ describe("panel API: automatic saving", () => {
       expect(forCodex.json.text).toContain("Use SQLite");
       expect(forCodex.json.text).toContain("Codex rule");
 
+      // Exact tag filtering excludes untagged title matches.
+      h.store.addApproved({ project: A, kind: "convention", title: "Focus ring rule", body: "Keep focus visible.", tags: ["a11y"] }, "owner");
+      h.store.addApproved({ project: A, kind: "fact", title: "A11y meeting agenda", body: "Notes from standup.", tags: ["planning"] }, "owner");
+      const byTag = await h.call("GET", `/api/records?project=${encodeURIComponent(A)}&status=active&tag=a11y`);
+      expect(byTag.status).toBe(200);
+      expect(byTag.json.items.map((e: { title: string }) => e.title)).toEqual(["Focus ring rule"]);
+
       expect((await h.call("GET", "/api/brief?project=nonexistent")).status).toBe(404);
     } finally {
       await h.close();

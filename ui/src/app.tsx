@@ -239,6 +239,7 @@ export function App() {
                   key={s}
                   href={`/${s === "inbox" ? "" : s}`}
                   class={screen === s ? "active" : ""}
+                  aria-label={t(`nav.${s}`)}
                   aria-current={screen === s ? "page" : undefined}
                   onClick={(e) => {
                     e.preventDefault();
@@ -326,7 +327,9 @@ export function App() {
                 refresh={refresh}
                 onChanged={changed}
                 initialQuery={recordQuery}
+                onConsumedQuery={() => setRecordQuery(undefined)}
                 openAddSignal={openAddSignal}
+                onConsumedAdd={() => setOpenAddSignal(0)}
                 onOpenBrief={() => setBriefOpen(true)}
               />
             )}

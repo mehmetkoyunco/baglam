@@ -533,7 +533,7 @@ describe("Inbox", () => {
     await screen.findByText("Never push force");
     await screen.findByText("10%");
     fireEvent.click(screen.getByRole("button", { name: "#git" }));
-    await waitFor(() => expect(recordsFn).toHaveBeenCalledWith(expect.objectContaining({ q: "git" })));
+    await waitFor(() => expect(recordsFn).toHaveBeenCalledWith(expect.objectContaining({ tag: "git" })));
     cleanup();
 
     render(

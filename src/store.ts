@@ -667,6 +667,7 @@ export class ContextStore {
     status?: Status | "active";
     kind?: Kind;
     agent?: string;
+    tag?: string;
     text?: string;
     limit?: number;
     offset?: number;
@@ -691,6 +692,10 @@ export class ContextStore {
     if (opts.agent) {
       where.push("e.source_agent = :agent");
       params.agent = opts.agent;
+    }
+    if (opts.tag) {
+      where.push("EXISTS (SELECT 1 FROM json_each(e.tags) WHERE LOWER(value) = LOWER(:tag))");
+      params.tag = opts.tag;
     }
     const match = opts.text ? toFtsQuery(opts.text) : null;
     if (match) {

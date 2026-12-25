@@ -51,6 +51,7 @@ export interface RecordQuery {
   status?: Status | "active" | "";
   kind?: Kind | "";
   agent?: string;
+  tag?: string;
   q?: string;
   limit?: number;
   offset?: number;

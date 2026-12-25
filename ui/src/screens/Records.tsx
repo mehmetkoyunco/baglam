@@ -20,7 +20,9 @@ export function Records(props: {
   refresh: number;
   onChanged: () => void;
   initialQuery?: string;
+  onConsumedQuery?: () => void;
   openAddSignal?: number;
+  onConsumedAdd?: () => void;
   onOpenBrief?: () => void;
 }) {
   const { t } = useI18n();
@@ -29,6 +31,7 @@ export function Records(props: {
   const [kind, setKind] = useState<RecordQuery["kind"]>("");
   const [status, setStatus] = useState<RecordQuery["status"]>("active");
   const [agent, setAgent] = useState("");
+  const [tag, setTag] = useState("");
   const [agents, setAgents] = useState<string[]>([]);
   const [pulse, setPulse] = useState<BriefPreview | null>(null);
   const [retiring, setRetiring] = useState<{ entry: Entry; note: string } | null>(null);
@@ -47,7 +50,10 @@ export function Records(props: {
   const canAdd = !!(props.project || availableProjects.length > 0);
 
   useEffect(() => {
-    if (props.initialQuery !== undefined) setQ(props.initialQuery);
+    if (props.initialQuery !== undefined) {
+      setQ(props.initialQuery);
+      props.onConsumedQuery?.();
+    }
   }, [props.initialQuery]);
 
   useEffect(() => {
@@ -56,6 +62,7 @@ export function Records(props: {
       setRetiring(null);
       setReplacing(null);
       setAdding({});
+      props.onConsumedAdd?.();
     }
   }, [props.openAddSignal, canAdd]);
 
@@ -87,6 +94,7 @@ export function Records(props: {
 
   useLayoutEffect(() => {
     setAgent("");
+    setTag("");
     setAgents([]);
     setRetiring(null);
     setAdding(null);
@@ -106,7 +114,7 @@ export function Records(props: {
   const load = (offset = 0) => {
     const request = ++latest.current;
     return props.api
-      .records({ project: props.project, q, kind, status, agent, limit: PAGE, offset })
+      .records({ project: props.project, q, kind, status, agent, tag, limit: PAGE, offset })
       .then((r) => {
         if (request !== latest.current) return;
         setItems((prev) => (offset ? [...(prev ?? []), ...r.items] : r.items));
@@ -123,12 +131,12 @@ export function Records(props: {
     setRetiring(null);
     setReplacing(null);
     setOpen(null);
-  }, [props.project, q, kind, status, agent]);
+  }, [props.project, q, kind, status, agent, tag]);
 
   useLayoutEffect(() => {
     const timer = setTimeout(() => load(0), q ? 200 : 0);
     return () => { clearTimeout(timer); latest.current++; };
-  }, [props.project, props.refresh, q, kind, status, agent]);
+  }, [props.project, props.refresh, q, kind, status, agent, tag]);
 
   useLayoutEffect(() => {
     let current = true;
@@ -286,7 +294,7 @@ export function Records(props: {
               )}
             </div>
           </div>
-          {pulse.activeCount > 0 && (
+          {(pulse.activeCount > 0 || tag) && (
             <div class="kind-pills">
               {KINDS.filter((k) => pulse.byKind[k] > 0).map((k) => (
                 <button
@@ -300,6 +308,12 @@ export function Records(props: {
                   <span class="muted">{pulse.byKind[k]}</span>
                 </button>
               ))}
+              {tag && (
+                <button type="button" class="kind-pill on" onClick={() => setTag("")}>
+                  <span>#{tag}</span>
+                  <span aria-hidden="true">×</span>
+                </button>
+              )}
             </div>
           )}
         </>
@@ -352,7 +366,7 @@ export function Records(props: {
           <p class="muted small">{t("records.count", { n: total })}</p>
           <div class="list">
             {visible.map((e) => (
-              <EntryCard key={e.id} entry={e} onTagClick={(tag) => setQ(tag)}>
+              <EntryCard key={e.id} entry={e} onTagClick={(clicked) => setTag((cur) => (cur === clicked ? "" : clicked))}>
                 {editing?.entry.id === e.id ? (
                   <EditForm
                     entry={e}
