@@ -80,7 +80,23 @@ function findMarkerDir(start: string): string | null {
   }
 }
 
-/** Map any folder to its project: nearest marker, else git root, else the folder itself. */
+/** For a linked git worktree, resolve the main worktree root via `<gitDir>/commondir`. */
+function findMainWorktreeRoot(gitDir: string): string | undefined {
+  const commonFile = join(gitDir, "commondir");
+  if (!existsSync(commonFile)) return undefined;
+  try {
+    const raw = readFileSync(commonFile, "utf8").trim();
+    if (!raw) return undefined;
+    const commonDir = resolve(gitDir, raw);
+    if (basename(commonDir) !== ".git") return undefined;
+    const mainRoot = dirname(commonDir);
+    return isUnsafeProjectDir(mainRoot) ? undefined : mainRoot;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Map any folder to its project: nearest marker, else main git worktree marker, else git root, else the folder itself. */
 export function resolveDirectory(dir: string): ProjectRef {
   const start = resolve(dir);
   const markerDir = findMarkerDir(start);
@@ -92,9 +108,19 @@ export function resolveDirectory(dir: string): ProjectRef {
     }
     warning = `Ignoring ${marker?.error ?? markerPath(markerDir)}. Run "baglam init" to repair it.`;
   }
-  const gitRoot = findGitWorktree(start)?.root;
+  const worktree = findGitWorktree(start);
+  const gitRoot = worktree?.root;
   // A git repo at the home folder (dotfiles) must not swallow every project below it.
   const useGit = gitRoot !== undefined && !(isUnsafeProjectDir(gitRoot) && !isUnsafeProjectDir(start));
+  if (useGit && worktree) {
+    const mainRoot = findMainWorktreeRoot(worktree.gitDir);
+    if (mainRoot) {
+      const mainMarker = readMarker(mainRoot);
+      if (mainMarker && "id" in mainMarker) {
+        return { key: mainMarker.id, name: mainMarker.name, dir: worktree.root, initialized: true, anchor: "marker" };
+      }
+    }
+  }
   const root = useGit ? gitRoot : start;
   return {
     key: normalizeProject(root),
