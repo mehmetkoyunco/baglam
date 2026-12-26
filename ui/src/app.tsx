@@ -11,6 +11,7 @@ import { ContinueSection } from "./components/ContinueSection";
 import { ReviewList } from "./components/ReviewList";
 import { CommandPalette, type Screen, type Theme } from "./components/CommandPalette";
 import { BriefModal } from "./components/BriefModal";
+import { ActivityModal } from "./components/ActivityModal";
 import { ShortcutsModal } from "./components/ShortcutsModal";
 
 const SCREENS: Screen[] = ["inbox", "records", "projects", "settings"];
@@ -65,6 +66,7 @@ export function App() {
   const [offline, setOffline] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [briefOpen, setBriefOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [recordQuery, setRecordQuery] = useState<string | undefined>(undefined);
   const [openAddSignal, setOpenAddSignal] = useState(0);
@@ -306,6 +308,12 @@ export function App() {
                     <span class="topbar-brief-label" style="margin-left:0.4rem">{t("brief.button")}</span>
                   </button>
                 )}
+                <button type="button" class="icon-btn" title={t("activity.title")} aria-label={t("activity.title")} onClick={() => setActivityOpen(true)}>
+                  <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8" />
+                    <path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                  </svg>
+                </button>
                 <button type="button" class="icon-btn" title={t("shortcuts.title")} aria-label={t("shortcuts.title")} onClick={() => setShortcutsOpen(true)}>
                   ?
                 </button>
@@ -343,6 +351,10 @@ export function App() {
                   setProject(key);
                   go("records");
                 }}
+                onOpenBrief={(key) => {
+                  setProject(key);
+                  setBriefOpen(true);
+                }}
               />
             )}
             {screen === "settings" && (
@@ -374,12 +386,26 @@ export function App() {
             onJumpRecord={jumpToRecord}
             onNewRecord={openNewRecord}
             onOpenBrief={() => setBriefOpen(true)}
+            onOpenActivity={() => setActivityOpen(true)}
             onOpenShortcuts={() => setShortcutsOpen(true)}
             onCycleTheme={cycleTheme}
             onToggleLang={() => setLang((cur) => (cur === "en" ? "tr" : "en"))}
           />
         )}
         {briefOpen && <BriefModal api={api} project={project} onClose={() => setBriefOpen(false)} />}
+        {activityOpen && (
+          <ActivityModal
+            api={api}
+            project={project}
+            projectName={projectName}
+            onJump={(ev) => {
+              setProject(ev.project);
+              setRecordQuery(ev.title);
+              go("records");
+            }}
+            onClose={() => setActivityOpen(false)}
+          />
+        )}
         {shortcutsOpen && <ShortcutsModal onClose={() => setShortcutsOpen(false)} />}
       </ToastProvider>
     </I18nProvider>

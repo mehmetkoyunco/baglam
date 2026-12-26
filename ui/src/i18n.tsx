@@ -287,6 +287,12 @@ const en = {
   "action.close": "Close",
   "action.filterTag": "Filter by #{tag}",
   "action.resetFilters": "Reset filters",
+  "action.copyMd": "Copy Markdown",
+  "toast.copiedMd": "Copied record as Markdown",
+  "activity.title": "Activity log",
+  "activity.empty": "No activity yet.",
+  "cmd.openActivity": "Open activity log",
+  "projects.search": "Filter projects…",
 };
 
 type Key = keyof typeof en;
@@ -575,6 +581,12 @@ const tr: Record<Key, string> = {
   "action.close": "Kapat",
   "action.filterTag": "#{tag} etiketiyle filtrele",
   "action.resetFilters": "Filtreleri sıfırla",
+  "action.copyMd": "Markdown kopyala",
+  "toast.copiedMd": "Kayıt Markdown olarak kopyalandı",
+  "activity.title": "Etkinlik günlüğü",
+  "activity.empty": "Henüz etkinlik yok.",
+  "cmd.openActivity": "Etkinlik günlüğünü aç",
+  "projects.search": "Projelerde ara…",
 };
 
 export const dict: Record<Lang, Record<Key, string>> = { en, tr };

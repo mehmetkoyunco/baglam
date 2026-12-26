@@ -351,7 +351,14 @@ export function panelApi(ctx: PanelContext): Route[] {
       return importJson(store, b.data, { force: b.force === true, by: user, source: "panel" });
     }, { maxBody: 10_000_000 }),
 
-    // ---- Live agent brief preview & memory pulse stats ----
+    // ---- Live agent brief preview, activity timeline & memory pulse stats ----
+
+    route("GET", "/api/activity", ({ query }) => {
+      return store.recentActivity({
+        project: query.get("project") || undefined,
+        limit: intParam(query, "limit", 50, 200),
+      });
+    }),
 
     route("GET", "/api/brief", async ({ query }) => {
       const projectKey = query.get("project") || undefined;

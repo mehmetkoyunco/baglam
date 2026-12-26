@@ -8,10 +8,11 @@ import { SkeletonList } from "../components/SkeletonList";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function Projects(props: { api: Api; refresh: number; onChanged: () => void; onOpen?: (key: string) => void }) {
+export function Projects(props: { api: Api; refresh: number; onChanged: () => void; onOpen?: (key: string) => void; onOpenBrief?: (key: string) => void }) {
   const { t } = useI18n();
   const toast = useToast();
   const [showArchived, setShowArchived] = useState(false);
+  const [filter, setFilter] = useState("");
   const [rows, setRows] = useState<ProjectRow[] | null>(null);
   const [renaming, setRenaming] = useState<{ key: string; name: string } | null>(null);
   const [deleting, setDeleting] = useState<{ key: string; typed: string } | null>(null);
@@ -46,6 +47,18 @@ export function Projects(props: { api: Api; refresh: number; onChanged: () => vo
           {t("projects.showArchived")}
         </label>
       </div>
+      {rows && rows.length > 1 && (
+        <div class="filters">
+          <input
+            class="search"
+            type="search"
+            placeholder={t("projects.search")}
+            aria-label={t("projects.search")}
+            value={filter}
+            onInput={(e) => setFilter(e.currentTarget.value)}
+          />
+        </div>
+      )}
       {rows === null ? (
         <SkeletonList label={t("loading")} />
       ) : rows.length === 0 ? (
@@ -55,7 +68,12 @@ export function Projects(props: { api: Api; refresh: number; onChanged: () => vo
         </div>
       ) : (
         <div class="list">
-          {rows.map((p) => {
+          {rows
+            .filter((p) => {
+              const q = filter.trim().toLowerCase();
+              return !q || p.name.toLowerCase().includes(q) || (p.path ?? p.key).toLowerCase().includes(q);
+            })
+            .map((p) => {
             const managed = UUID.test(p.key);
             return (
               <article key={p.key} class={`card project${p.archived ? " archived" : ""}`}>
@@ -120,6 +138,11 @@ export function Projects(props: { api: Api; refresh: number; onChanged: () => vo
                     {props.onOpen && !p.archived && (
                       <button class="btn btn-primary" onClick={() => props.onOpen?.(p.key)}>
                         {t("action.openProject")}
+                      </button>
+                    )}
+                    {props.onOpenBrief && !p.archived && (
+                      <button class="btn" onClick={() => props.onOpenBrief?.(p.key)}>
+                        {t("brief.button")}
                       </button>
                     )}
                     {managed && renaming?.key !== p.key && (

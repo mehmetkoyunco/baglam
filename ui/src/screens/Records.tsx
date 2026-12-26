@@ -201,6 +201,18 @@ export function Records(props: {
     }
   }
 
+  function copyMarkdown(e: Entry) {
+    const lines = [`### [${e.kind}] ${e.title}`, "", e.body];
+    if (e.rationale) lines.push("", `> Why: ${e.rationale}`);
+    if (e.tags.length) lines.push("", e.tags.map((tag) => `#${tag}`).join(" "));
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(lines.join("\n"))
+        .then(() => toast(t("toast.copiedMd")))
+        .catch(() => {});
+    }
+  }
+
   // A refresh fetches page one. Keep an open form mounted even if its row moved to a later page.
   const pinned = editing?.entry ?? retiring?.entry ?? replacing?.entry;
   const visible = items && pinned && !items.some((e) => e.id === pinned.id) ? [...items, pinned] : items;
@@ -426,6 +438,9 @@ export function Records(props: {
                   <div class="actions">
                     <button class="btn btn-quiet" onClick={() => setOpen(open === e.id ? null : e.id)} aria-expanded={open === e.id}>
                       {open === e.id ? t("action.hide") : t("action.details")}
+                    </button>
+                    <button class="btn btn-quiet" type="button" onClick={() => copyMarkdown(e)}>
+                      {t("action.copyMd")}
                     </button>
                     {(e.status === "approved" || e.status === "proposed") && (
                       <button class="btn btn-quiet" disabled={busy} onClick={() => { setRetiring(null); setReplacing(null); setEditing({ entry: e }); }}>

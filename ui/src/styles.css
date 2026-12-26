@@ -1652,6 +1652,50 @@ kbd {
   background: var(--accent-soft);
 }
 
+.activity-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.activity-btn {
+  width: 100%;
+  text-align: left;
+  padding: 0.65rem 0.75rem;
+  border-radius: var(--r-ctl);
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  transition: border-color 140ms var(--ease), background 140ms var(--ease);
+}
+.activity-btn:hover {
+  border-color: var(--border-hover);
+  background: var(--hover-bg);
+}
+.activity-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.activity-title {
+  font-weight: 550;
+  margin-right: auto;
+}
+.activity-sub {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
 /* Mobile overrides placed after Pro Max rules so media query wins the cascade */
 @media (max-width: 760px) {
   .rail-foot,

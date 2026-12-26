@@ -7,6 +7,7 @@ import { Settings } from "../ui/src/screens/Settings.js";
 import { EntryCard } from "../ui/src/components/EntryCard.js";
 import { CommandPalette } from "../ui/src/components/CommandPalette.js";
 import { BriefModal } from "../ui/src/components/BriefModal.js";
+import { ActivityModal } from "../ui/src/components/ActivityModal.js";
 import { ShortcutsModal } from "../ui/src/components/ShortcutsModal.js";
 import { Inbox } from "../ui/src/screens/Inbox.js";
 import { App } from "../ui/src/app.js";
@@ -550,5 +551,27 @@ describe("Inbox", () => {
     );
     fireEvent.click(screen.getByRole("radio", { name: "Light" }));
     expect(onTheme).toHaveBeenCalledWith("light");
+    cleanup();
+
+    const onJump = vi.fn();
+    render(
+      <I18nProvider lang="en">
+        <ActivityModal
+          api={fakeApi([], {
+            activity: async () => [
+              { seq: 2, entryId: "c1", project: "p", kind: "decision", title: "Use SQLite", status: "approved", type: "approved", actor: "owner", at: Date.now(), detail: "Verified" },
+            ],
+          })}
+          project="p"
+          projectName={() => "App"}
+          onJump={onJump}
+          onClose={() => {}}
+        />
+      </I18nProvider>,
+    );
+    const actItem = await screen.findByText("Use SQLite");
+    fireEvent.click(actItem);
+    expect(onJump).toHaveBeenCalledWith(expect.objectContaining({ entryId: "c1", title: "Use SQLite" }));
+    cleanup();
   });
 });

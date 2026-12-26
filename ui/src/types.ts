@@ -123,6 +123,15 @@ export interface BriefPreview {
   handoffCount: number;
 }
 
+export interface ActivityEvent extends HistoryEvent {
+  seq: number;
+  entryId: string;
+  project: string;
+  kind: Kind;
+  title: string;
+  status: Status;
+}
+
 export interface SecretFinding {
   type: string;
   masked: string;

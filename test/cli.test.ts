@@ -277,5 +277,12 @@ describe("cli: readable output", () => {
     expect(retired.text).toContain(`retired ${a.id}`);
     expect(store.get(a.id)?.status).toBe("retired");
     expect(run("list", "--tag", "guvenlik").text).toMatch(/No records/);
+
+    // Audit log shows the retirement newest first
+    const log = run("log", "--limit", "5");
+    expect(log.code).toBe(0);
+    expect(log.text).toContain("retired");
+    expect(log.text).toContain("Ödeme şifreleme");
+    expect(log.text).toContain("Superseded by v2");
   });
 });

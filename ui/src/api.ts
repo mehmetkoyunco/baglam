@@ -1,4 +1,5 @@
 import type {
+  ActivityEvent,
   BriefPreview,
   Entry,
   EntryPatch,
@@ -102,6 +103,8 @@ export const api = {
     call<ImportSummary>("POST", "/api/import", { data, ...(force ? { force: true } : {}) }),
   brief: (project?: string, agent?: string) =>
     call<BriefPreview>("GET", `/api/brief${qs({ project, agent })}`),
+  activity: (project?: string, limit?: number) =>
+    call<ActivityEvent[]>("GET", `/api/activity${qs({ project, limit })}`),
 };
 
 export type Api = typeof api;

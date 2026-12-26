@@ -471,6 +471,13 @@ describe("panel API: automatic saving", () => {
       expect(byTag.status).toBe(200);
       expect(byTag.json.items.map((e: { title: string }) => e.title)).toEqual(["Focus ring rule"]);
 
+      // Recent activity timeline returns newest events first for the project.
+      const act = await h.call("GET", `/api/activity?project=${encodeURIComponent(A)}&limit=10`);
+      expect(act.status).toBe(200);
+      expect(Array.isArray(act.json)).toBe(true);
+      expect(act.json.length).toBeGreaterThanOrEqual(2);
+      expect(act.json[0].title).toBe("A11y meeting agenda");
+
       expect((await h.call("GET", "/api/brief?project=nonexistent")).status).toBe(404);
     } finally {
       await h.close();

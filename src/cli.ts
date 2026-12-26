@@ -46,6 +46,7 @@ Manage context yourself:
   search <query> [--kind k] [--tag t] [--agent id] [--all-projects]
                                       Search active records (supports Turkish folding)
   brief [--agent id] [--copy]         Show the exact token-budgeted context brief agents receive
+  log [--limit n] [--all-projects]    Recent audit trail of proposals, approvals, edits and retirements
   show <id>                           Show one record in full
   retire <id> [--note text]           Retire an approved record so agents stop seeing it
   projects                            Projects in the database with counts
@@ -161,6 +162,7 @@ export function runCli(argv: string[], ctx: CliContext): number | Promise<number
         kind: { type: "string" },
         format: { type: "string" },
         out: { type: "string" },
+        limit: { type: "string" },
         help: { type: "boolean", short: "h" },
         version: { type: "boolean", short: "v" },
       },
@@ -323,6 +325,20 @@ export function runCli(argv: string[], ctx: CliContext): number | Promise<number
         if (args.length !== 1) throw new Error("give exactly one id");
         const e = ctx.store.retire(args[0], user, o.note);
         print(`retired ${e.id}  ${e.title}`);
+        return 0;
+      }
+      case "log": {
+        const limit = o.limit ? Math.max(1, Math.min(200, Math.floor(Number(o.limit) || 25))) : 25;
+        const events = ctx.store.recentActivity({ project: reviewProject, limit });
+        if (!events.length) {
+          print("No activity yet.");
+          return 0;
+        }
+        for (const ev of events) {
+          const ts = new Date(ev.at).toISOString().slice(0, 16).replace("T", " ");
+          const note = ev.detail ? ` — ${ev.detail}` : "";
+          print(`${ts}  ${ev.type.padEnd(11)} ${ev.entryId}  [${ev.kind}] ${ev.title}  (${ev.actor})${note}`);
+        }
         return 0;
       }
       case "show": {

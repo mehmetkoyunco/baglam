@@ -67,6 +67,15 @@ export interface HistoryEvent {
   detail: string | null;
 }
 
+export interface ActivityEvent extends HistoryEvent {
+  seq: number;
+  entryId: string;
+  project: string;
+  kind: Kind;
+  title: string;
+  status: Status;
+}
+
 export type EntryPatch = Partial<Pick<NewEntry, "title" | "body" | "rationale" | "tags" | "audience" | "kind">>;
 
 export interface TrustRule {
@@ -465,6 +474,47 @@ export class ContextStore {
       actor: r.actor as string,
       at: Number(r.at),
       detail: (r.detail as string | null) ?? null,
+    }));
+  }
+
+  /** Recent audit events across a project or the entire database, newest first. */
+  recentActivity(opts: { project?: string; limit?: number } = {}): ActivityEvent[] {
+    const limit = Math.max(1, Math.min(200, Math.floor(opts.limit ?? 50)));
+    const rows = (
+      opts.project
+        ? this.db
+            .prepare(
+              `SELECT ev.seq, ev.entry_id, ev.type, ev.actor, ev.at, ev.detail,
+                      e.project, e.kind, e.title, e.status
+               FROM events ev
+               JOIN entries e ON e.id = ev.entry_id
+               WHERE e.project = ?
+               ORDER BY ev.seq DESC
+               LIMIT ?`,
+            )
+            .all(opts.project, limit)
+        : this.db
+            .prepare(
+              `SELECT ev.seq, ev.entry_id, ev.type, ev.actor, ev.at, ev.detail,
+                      e.project, e.kind, e.title, e.status
+               FROM events ev
+               JOIN entries e ON e.id = ev.entry_id
+               ORDER BY ev.seq DESC
+               LIMIT ?`,
+            )
+            .all(limit)
+    ) as Row[];
+    return rows.map((r) => ({
+      seq: Number(r.seq),
+      entryId: r.entry_id as string,
+      type: r.type as EventType,
+      actor: r.actor as string,
+      at: Number(r.at),
+      detail: (r.detail as string | null) ?? null,
+      project: r.project as string,
+      kind: r.kind as Kind,
+      title: r.title as string,
+      status: r.status as Status,
     }));
   }
 

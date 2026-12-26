@@ -27,6 +27,7 @@ export function CommandPalette(props: {
   onJumpRecord: (entry: Entry) => void;
   onNewRecord: () => void;
   onOpenBrief: () => void;
+  onOpenActivity?: () => void;
   onOpenShortcuts: () => void;
   onCycleTheme: () => void;
   onToggleLang: () => void;
@@ -107,6 +108,19 @@ export function CommandPalette(props: {
           props.onOpenBrief();
         },
       },
+      ...(props.onOpenActivity
+        ? [
+            {
+              id: "act:activity",
+              group: "actions" as const,
+              label: t("cmd.openActivity"),
+              run: () => {
+                props.onClose();
+                props.onOpenActivity?.();
+              },
+            },
+          ]
+        : []),
       {
         id: "act:theme",
         group: "actions",
