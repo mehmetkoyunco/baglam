@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import type { Api } from "../api";
 import type { ActivityEvent } from "../types";
-import { relativeTime, useI18n } from "../i18n";
+import { historyLabel, relativeTime, useI18n } from "../i18n";
 import { SkeletonList } from "./SkeletonList";
 
 export function ActivityModal(props: {
@@ -76,7 +76,7 @@ export function ActivityModal(props: {
                       <span class="muted small">{relativeTime(t, ev.at)}</span>
                     </span>
                     <span class="activity-sub muted small">
-                      <span>{ev.type}</span>
+                      <span>{historyLabel(t, ev.type)}</span>
                       <span>· {ev.actor}</span>
                       {!props.project && <span>· {props.projectName(ev.project)}</span>}
                       {ev.detail && <span>— {ev.detail}</span>}
