@@ -228,6 +228,19 @@ describe("panel API: handoffs and autonomous mode", () => {
     expect((await h.call("GET", `/api/handoffs/${enc(A)}/nope`)).status).toBe(404);
   });
 
+  it("includes approved shared conventions for the current project in the resume prompt", async () => {
+    h.store.checkpoint({ project: A, branch: "main", agent: "codex", goal: "Document the menu" });
+    const convention = { kind: "convention" as const, body: "Short labels on menu buttons.", sourceAgent: "codex" };
+    h.store.approve(h.store.propose({ ...convention, project: A, title: "Approved menu convention" }).id, "human:ev");
+    h.store.propose({ ...convention, project: A, title: "Draft menu convention" });
+    h.store.approve(h.store.propose({ ...convention, project: "other", title: "Separate project's convention" }).id, "human:ev");
+    const r = await h.call("GET", `/api/handoffs/${A}/main/prompt`);
+    expect(r.status).toBe(200);
+    expect(r.json.text.match(/^- \[convention\] .+$/gm)).toEqual([
+      "- [convention] Approved menu convention: Short labels on menu buttons.",
+    ]);
+  });
+
   it("autonomous switch per project", async () => {
     expect((await h.call("GET", `/api/projects/${enc(A)}/autonomous`)).json).toEqual({ on: false });
     expect((await h.call("POST", `/api/projects/${enc(A)}/autonomous`, { on: true })).json).toEqual({ on: true });
@@ -311,6 +324,163 @@ describe("panel API: automatic saving", () => {
       expect(claudeCalls).toBe(2);
     } finally {
       await h2.close();
+    }
+  });
+
+  it("creates approved records, guards secrets and look-alikes, and replaces existing records", async () => {
+    const h = await apiHarness();
+    try {
+      h.store.touchProject({ key: A, name: "app", dir: "c:/work/app" });
+      const created = await h.call("POST", "/api/entries", {
+        project: A,
+        kind: "decision",
+        title: "Use PostgreSQL 16",
+        body: "Primary database is PostgreSQL 16.",
+        rationale: "JSONB and transactional DDL",
+        tags: ["db", "infra"],
+        audience: ["claude-code", "codex"],
+        ttlDays: 90,
+      });
+      expect(created.status).toBe(200);
+      expect(created.json.status).toBe("approved");
+      expect(created.json.tags).toEqual(["db", "infra"]);
+      expect(created.json.audience).toEqual(["claude-code", "codex"]);
+      expect(created.json.expiresAt).toBeTypeOf("number");
+
+      // Secret check returns 409 with findings unless forced.
+      const secret = await h.call("POST", "/api/entries", {
+        project: A,
+        kind: "warning",
+        title: "Key note",
+        body: "Do not use AKIAIOSFODNN7EXAMPLE in prod",
+      });
+      expect(secret.status).toBe(409);
+      expect(secret.json.secrets.length).toBeGreaterThan(0);
+
+      // Look-alike check returns 409 with similar records unless forced or replacing.
+      const dup = await h.call("POST", "/api/entries", {
+        project: A,
+        kind: "decision",
+        title: "Use PostgreSQL 16",
+        body: "Primary database is PostgreSQL 16 in production.",
+      });
+      expect(dup.status).toBe(409);
+      expect(dup.json.similar[0].id).toBe(created.json.id);
+
+      // Replacing supersedes the old record atomically.
+      const replaced = await h.call("POST", "/api/entries", {
+        project: A,
+        kind: "decision",
+        title: "Use PostgreSQL 17",
+        body: "Upgraded primary database to PostgreSQL 17.",
+        supersedes: created.json.id,
+      });
+      expect(replaced.status).toBe(200);
+      expect(replaced.json.supersedes).toBe(created.json.id);
+      expect(h.store.get(created.json.id)?.status).toBe("superseded");
+      expect(h.store.get(created.json.id)?.supersededBy).toBe(replaced.json.id);
+
+      // Invalid ttlDays is rejected.
+      expect((await h.call("POST", "/api/entries", { project: A, kind: "fact", title: "T", body: "B", ttlDays: 0 })).status).toBe(400);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it("exports JSON and Markdown backups and imports JSON backups cleanly", async () => {
+    const h = await apiHarness();
+    try {
+      h.store.touchProject({ key: A, name: "My App", dir: "c:/work/app" });
+      const added = h.store.addApproved({ project: A, kind: "warning", title: "Read-only prod", body: "Never migrate prod from agent." }, "owner");
+
+      // Markdown requires a project.
+      expect((await h.call("GET", "/api/export?format=md")).status).toBe(400);
+      const md = await h.call("GET", `/api/export?format=md&project=${encodeURIComponent(A)}`);
+      expect(md.status).toBe(200);
+      expect(md.json.filename).toBe("my-app-CONTEXT.md");
+      expect(md.json.content).toContain("Read-only prod");
+
+      const jsonExp = await h.call("GET", `/api/export?format=json&project=${encodeURIComponent(A)}`);
+      expect(jsonExp.status).toBe(200);
+      expect(jsonExp.json.filename).toMatch(/^baglam-my-app-\d{4}-\d{2}-\d{2}\.json$/);
+      const parsed = JSON.parse(jsonExp.json.content);
+      expect(parsed.entries).toHaveLength(1);
+      expect(parsed.entries[0].id).toBe(added.id);
+
+      // Re-importing into the same store skips existing records without error.
+      const reimport = await h.call("POST", "/api/import", { data: parsed });
+      expect(reimport.status).toBe(200);
+      expect(reimport.json.imported).toBe(0);
+      expect(reimport.json.skipped).toBe(1);
+
+      // Importing into a fresh store restores the record.
+      const h2 = await apiHarness();
+      try {
+        const restored = await h2.call("POST", "/api/import", { data: parsed });
+        expect(restored.status).toBe(200);
+        expect(restored.json.imported).toBe(1);
+        expect(h2.store.get(added.id)?.title).toBe("Read-only prod");
+      } finally {
+        await h2.close();
+      }
+    } finally {
+      await h.close();
+    }
+  });
+
+  it("returns version in overview and live agent brief + memory stats from /api/brief", async () => {
+    const h = await apiHarness();
+    try {
+      h.store.touchProject({ key: A, name: "Brief App", dir: "c:/work/brief" });
+      h.store.addApproved({ project: A, kind: "decision", title: "Use SQLite", body: "Store everything locally in SQLite.", ttlDays: 3 }, "owner");
+      h.store.addApproved({ project: A, kind: "convention", title: "Codex rule", body: "Only for Codex.", audience: ["codex"] }, "owner");
+      h.store.propose({ project: A, kind: "fact", title: "Pending item", body: "Waiting for review.", sourceAgent: "claude-code" });
+
+      const ov = await h.call("GET", "/api/overview");
+      expect(ov.status).toBe(200);
+      expect(ov.json.version).toMatch(/^\d+\.\d+\.\d+/);
+
+      // Aggregate brief (no project) returns global counts without brief text.
+      const agg = await h.call("GET", "/api/brief");
+      expect(agg.status).toBe(200);
+      expect(agg.json.project).toBeNull();
+      expect(agg.json.text).toBeNull();
+      expect(agg.json.activeCount).toBe(2);
+      expect(agg.json.pendingCount).toBe(1);
+      expect(agg.json.byKind.decision).toBe(1);
+      expect(agg.json.byKind.convention).toBe(1);
+      expect(agg.json.expiringSoon).toBe(1);
+
+      // Project brief respects target agent audience filtering.
+      const forClaude = await h.call("GET", `/api/brief?project=${encodeURIComponent(A)}&agent=claude-code`);
+      expect(forClaude.status).toBe(200);
+      expect(forClaude.json.text).toContain("Use SQLite");
+      expect(forClaude.json.text).not.toContain("Codex rule");
+      expect(forClaude.json.tokensUsed).toBeGreaterThan(0);
+      expect(forClaude.json.budgetTokens).toBeGreaterThanOrEqual(200);
+
+      const forCodex = await h.call("GET", `/api/brief?project=${encodeURIComponent(A)}&agent=codex`);
+      expect(forCodex.status).toBe(200);
+      expect(forCodex.json.text).toContain("Use SQLite");
+      expect(forCodex.json.text).toContain("Codex rule");
+
+      // Exact tag filtering excludes untagged title matches.
+      h.store.addApproved({ project: A, kind: "convention", title: "Focus ring rule", body: "Keep focus visible.", tags: ["a11y"] }, "owner");
+      h.store.addApproved({ project: A, kind: "fact", title: "A11y meeting agenda", body: "Notes from standup.", tags: ["planning"] }, "owner");
+      const byTag = await h.call("GET", `/api/records?project=${encodeURIComponent(A)}&status=active&tag=a11y`);
+      expect(byTag.status).toBe(200);
+      expect(byTag.json.items.map((e: { title: string }) => e.title)).toEqual(["Focus ring rule"]);
+
+      // Recent activity timeline returns newest events first for the project.
+      const act = await h.call("GET", `/api/activity?project=${encodeURIComponent(A)}&limit=10`);
+      expect(act.status).toBe(200);
+      expect(Array.isArray(act.json)).toBe(true);
+      expect(act.json.length).toBeGreaterThanOrEqual(2);
+      expect(act.json[0].title).toBe("A11y meeting agenda");
+
+      expect((await h.call("GET", "/api/brief?project=nonexistent")).status).toBe(404);
+    } finally {
+      await h.close();
     }
   });
 });

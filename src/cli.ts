@@ -5,9 +5,9 @@ import { userInfo } from "node:os";
 import { pathToFileURL } from "node:url";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { ContextStore, KINDS, type Entry, type Kind, type TrustRule } from "./store.js";
-import { day, formatEntry, formatHandoff, resumePrompt } from "./format.js";
+import { briefBudgetFromEnv, day, formatBrief, formatEntry, formatHandoff, resumePrompt, sharedResumeRecords } from "./format.js";
 import { fastBranch, gitSnapshot } from "./git.js";
-import { resolveDbPath } from "./config.js";
+import { findGitWorktree, resolveDbPath } from "./config.js";
 import { resolveProject } from "./project.js";
 import { VERSION } from "./version.js";
 import { realHost, writeFileAtomic, type HostEnv } from "./host.js";
@@ -19,18 +19,8 @@ const KNOWN_AGENT_IDS = ALL_CLIENTS.map((c) => c.id);
 import { describeFindings, scanEntryFields } from "./guards.js";
 import { exportJson, exportMarkdown, importJson } from "./portable.js";
 import { formatCheck, runDoctor, type Handshake } from "./doctor.js";
-import { basename, dirname, join } from "node:path";
+import { basename } from "node:path";
 
-/**
- * True when the folder or a parent holds `.git` (a folder, or a file in worktrees and submodules).
- * Checked on disk, not by running git, so a missing or refusing git never makes us blame the folder.
- */
-function insideGitRepo(dir: string): boolean {
-  for (let d = dir; ; d = dirname(d)) {
-    if (existsSync(join(d, ".git"))) return true;
-    if (dirname(d) === d) return false;
-  }
-}
 import type { Change } from "./clients/types.js";
 
 const USAGE = `Usage: baglam <command> [options]
@@ -51,8 +41,14 @@ Review what agents proposed:
 Manage context yourself:
   add <kind> <title> <body> [--why text] [--tags a,b] [--to agent,agent] [--ttl days] [--replaces id] [--force]
                                       Add an approved record (kind: ${KINDS.join(" | ")})
-  list [--everything]                 Show active records (--everything: all statuses)
+  list [--everything] [--kind k] [--tag t] [--agent id]
+                                      Show active records (--everything: all statuses)
+  search <query> [--kind k] [--tag t] [--agent id] [--all-projects]
+                                      Search active records (supports Turkish folding)
+  brief [--agent id] [--copy]         Show the exact token-budgeted context brief agents receive
+  log [--limit n] [--all-projects]    Recent audit trail of proposals, approvals, edits and retirements
   show <id>                           Show one record in full
+  retire <id> [--note text]           Retire an approved record so agents stop seeing it
   projects                            Projects in the database with counts
 
 Continue work across agents:
@@ -145,6 +141,7 @@ export function runCli(argv: string[], ctx: CliContext): number | Promise<number
         everything: { type: "boolean" },
         note: { type: "string" },
         why: { type: "string" },
+        tag: { type: "string" },
         tags: { type: "string" },
         to: { type: "string" },
         ttl: { type: "string" },
@@ -165,6 +162,7 @@ export function runCli(argv: string[], ctx: CliContext): number | Promise<number
         kind: { type: "string" },
         format: { type: "string" },
         out: { type: "string" },
+        limit: { type: "string" },
         help: { type: "boolean", short: "h" },
         version: { type: "boolean", short: "v" },
       },
@@ -252,14 +250,95 @@ export function runCli(argv: string[], ctx: CliContext): number | Promise<number
         return 0;
       }
       case "list": {
-        const items = o.everything
-          ? ctx.store.all(project)
-          : ctx.store.all(project).filter((e) => e.status === "approved" && (!e.expiresAt || e.expiresAt > Date.now()));
+        const kind = o.kind ? (KINDS.includes(o.kind as Kind) ? (o.kind as Kind) : (() => { throw new Error(`kind must be one of: ${KINDS.join(", ")}`); })()) : undefined;
+        const { items } = ctx.store.query({
+          project,
+          status: o.everything ? undefined : "active",
+          kind,
+          tag: o.tag,
+          agent: o.agent,
+          limit: 500,
+        });
         if (!items.length) {
           print(`No records for ${project}.`);
           return 0;
         }
         for (const e of items) print(formatEntry(e) + "\n");
+        return 0;
+      }
+      case "search": {
+        const text = args.join(" ").trim();
+        if (!text) throw new Error("give a search query: baglam search <query>");
+        const kind = o.kind ? (KINDS.includes(o.kind as Kind) ? (o.kind as Kind) : (() => { throw new Error(`kind must be one of: ${KINDS.join(", ")}`); })()) : undefined;
+        const { items, total } = ctx.store.query({
+          project: reviewProject,
+          status: o.everything ? undefined : "active",
+          kind,
+          tag: o.tag,
+          agent: o.agent,
+          text,
+          limit: 100,
+        });
+        if (!items.length) {
+          print(`No matches for "${text}".`);
+          return 0;
+        }
+        for (const e of items) print(formatEntry(e) + "\n");
+        print(`${items.length} of ${total} match(es) for "${text}".`);
+        return 0;
+      }
+      case "brief": {
+        const agent = o.agent?.trim() || "*";
+        const row = ctx.store.listProjects({ includeArchived: true }).find((p) => p.key === project);
+        const name = row?.name ?? basename(project);
+        const visible = ctx.store.visible(project, agent, { limit: 150, byPriority: true });
+        const total = ctx.store.countVisible(project, agent, 1000);
+        const handoffs = ctx.store.listHandoffs(project).filter((h) => h.status !== "done");
+        const dir = o.project ?? row?.path ?? process.cwd();
+        const branch = handoffs.length ? fastBranch(dir) : "-";
+        const live = handoffs.find((h) => h.branch === branch) ?? handoffs[0];
+        const otherBranches = handoffs.filter((h) => h !== live);
+        const text = formatBrief({
+          project: { key: project, name, dir: row?.path ?? dir, initialized: true, anchor: "marker" },
+          agent: agent === "*" ? "any-agent" : agent,
+          entries: visible,
+          pendingCount: ctx.store.pending(project).length,
+          budgetTokens: briefBudgetFromEnv(),
+          total,
+          totalCapped: total >= 1000,
+          ...(live ? { handoff: { live, git: null, otherBranches } } : {}),
+        });
+        if (o.copy) {
+          const host = ctx.host ?? realHost();
+          if (copyToClipboard(host, text)) {
+            print("Copied the context brief to the clipboard.");
+          } else {
+            print("Could not reach the clipboard; here is the context brief:\n");
+            print(text.trimEnd());
+          }
+          return 0;
+        }
+        print(text.trimEnd());
+        return 0;
+      }
+      case "retire": {
+        if (args.length !== 1) throw new Error("give exactly one id");
+        const e = ctx.store.retire(args[0], user, o.note);
+        print(`retired ${e.id}  ${e.title}`);
+        return 0;
+      }
+      case "log": {
+        const limit = o.limit ? Math.max(1, Math.min(200, Math.floor(Number(o.limit) || 25))) : 25;
+        const events = ctx.store.recentActivity({ project: reviewProject, limit });
+        if (!events.length) {
+          print("No activity yet.");
+          return 0;
+        }
+        for (const ev of events) {
+          const ts = new Date(ev.at).toISOString().slice(0, 16).replace("T", " ");
+          const note = ev.detail ? ` — ${ev.detail}` : "";
+          print(`${ts}  ${ev.type.padEnd(11)} ${ev.entryId}  [${ev.kind}] ${ev.title}  (${ev.actor})${note}`);
+        }
         return 0;
       }
       case "show": {
@@ -404,7 +483,7 @@ Restart these apps so they load the change.${failed ? ` ${failed} tool(s) need a
         }
         if (o.copy) {
           const projectName = ctx.store.listProjects({ includeArchived: true }).find((p) => p.key === project)?.name ?? project;
-          const records = ctx.store.query({ project, status: "active", limit: 50 }).items;
+          const records = sharedResumeRecords(ctx.store, project);
           const host = ctx.host ?? realHost();
           return (live.dir && existsSync(live.dir) ? gitSnapshot(live.dir, live.updatedAt) : Promise.resolve(null)).then((git) => {
           const text = resumePrompt({ projectName, dir: live.dir, handoff: live, git, records });
@@ -521,7 +600,7 @@ Restart these apps so they load the change.${failed ? ` ${failed} tool(s) need a
             print('\nNote: no AI tools are connected to Bağlam yet. Run "baglam setup" to connect Claude Code, Codex, Cursor, etc.');
           }
         }
-        if (!o.undo && !insideGitRepo(r.project.dir)) {
+        if (!o.undo && !findGitWorktree(r.project.dir)) {
           print(
             "\nNote: this folder is not a git repository. Handoffs between agents work much better with git: Bağlam then\n" +
               "shows the next agent which files changed after the last checkpoint, even if the previous one stopped abruptly.\n" +

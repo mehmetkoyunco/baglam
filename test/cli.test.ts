@@ -235,4 +235,54 @@ describe("cli: readable output", () => {
     expect(await runCli([...args, "--force"], { store, project: "p", user: "me", print: () => {} })).toBe(0);
     expect(await runCli(["add", "decision", "Use pnpm v9", "Always pnpm 9", "--replaces", first.id], { store, project: "p", user: "me", print: () => {} })).toBe(0);
   });
+
+  it("search, brief, list filters, and retire work end to end", () => {
+    const store = new ContextStore(":memory:");
+    const key = "p";
+    store.touchProject({ key, name: "Bağlam App", dir: "c:/work/baglam" });
+    const a = store.addApproved({ project: key, kind: "decision", title: "Ödeme şifreleme", body: "Tüm kart verileri yerel tutulur.", tags: ["guvenlik"] }, "me");
+    store.addApproved({ project: key, kind: "convention", title: "Codex formatting", body: "Use strict TS", audience: ["codex"], tags: ["style"] }, "me");
+
+    const run = (...argv: string[]) => {
+      const out: string[] = [];
+      const code = runCli(argv, { store, project: key, user: "me", print: (s) => out.push(s) });
+      return { code, text: out.join("\n") };
+    };
+
+    // Turkish-folded full-text search
+    const found = run("search", "odeme", "sifreleme");
+    expect(found.code).toBe(0);
+    expect(found.text).toContain("Ödeme şifreleme");
+    expect(found.text).toContain("1 of 1 match(es)");
+
+    // Exact --tag and --kind filters on list
+    const byTag = run("list", "--tag", "guvenlik", "--kind", "decision");
+    expect(byTag.code).toBe(0);
+    expect(byTag.text).toContain("Ödeme şifreleme");
+    expect(byTag.text).not.toContain("Codex formatting");
+
+    // Audience-aware context brief
+    const briefClaude = run("brief", "--agent", "claude-code");
+    expect(briefClaude.code).toBe(0);
+    expect(briefClaude.text).toContain("Ödeme şifreleme");
+    expect(briefClaude.text).not.toContain("Codex formatting");
+
+    const briefCodex = run("brief", "--agent", "codex");
+    expect(briefCodex.code).toBe(0);
+    expect(briefCodex.text).toContain("Codex formatting");
+
+    // Retire removes record from active list and brief
+    const retired = run("retire", a.id, "--note", "Superseded by v2");
+    expect(retired.code).toBe(0);
+    expect(retired.text).toContain(`retired ${a.id}`);
+    expect(store.get(a.id)?.status).toBe("retired");
+    expect(run("list", "--tag", "guvenlik").text).toMatch(/No records/);
+
+    // Audit log shows the retirement newest first
+    const log = run("log", "--limit", "5");
+    expect(log.code).toBe(0);
+    expect(log.text).toContain("retired");
+    expect(log.text).toContain("Ödeme şifreleme");
+    expect(log.text).toContain("Superseded by v2");
+  });
 });

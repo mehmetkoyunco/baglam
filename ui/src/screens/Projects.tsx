@@ -4,13 +4,15 @@ import type { ProjectRow } from "../types";
 import { relativeTime, useI18n } from "../i18n";
 import { useToast } from "../toast";
 import { FlowMark } from "../components/FlowMark";
+import { SkeletonList } from "../components/SkeletonList";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function Projects(props: { api: Api; refresh: number; onChanged: () => void }) {
+export function Projects(props: { api: Api; refresh: number; onChanged: () => void; onOpen?: (key: string) => void; onOpenBrief?: (key: string) => void }) {
   const { t } = useI18n();
   const toast = useToast();
   const [showArchived, setShowArchived] = useState(false);
+  const [filter, setFilter] = useState("");
   const [rows, setRows] = useState<ProjectRow[] | null>(null);
   const [renaming, setRenaming] = useState<{ key: string; name: string } | null>(null);
   const [deleting, setDeleting] = useState<{ key: string; typed: string } | null>(null);
@@ -45,8 +47,20 @@ export function Projects(props: { api: Api; refresh: number; onChanged: () => vo
           {t("projects.showArchived")}
         </label>
       </div>
+      {rows && rows.length > 1 && (
+        <div class="filters">
+          <input
+            class="search"
+            type="search"
+            placeholder={t("projects.search")}
+            aria-label={t("projects.search")}
+            value={filter}
+            onInput={(e) => setFilter(e.currentTarget.value)}
+          />
+        </div>
+      )}
       {rows === null ? (
-        <p class="muted">{t("loading")}</p>
+        <SkeletonList label={t("loading")} />
       ) : rows.length === 0 ? (
         <div class="empty small-empty">
           <FlowMark />
@@ -54,7 +68,12 @@ export function Projects(props: { api: Api; refresh: number; onChanged: () => vo
         </div>
       ) : (
         <div class="list">
-          {rows.map((p) => {
+          {rows
+            .filter((p) => {
+              const q = filter.trim().toLowerCase();
+              return !q || p.name.toLowerCase().includes(q) || (p.path ?? p.key).toLowerCase().includes(q);
+            })
+            .map((p) => {
             const managed = UUID.test(p.key);
             return (
               <article key={p.key} class={`card project${p.archived ? " archived" : ""}`}>
@@ -116,8 +135,18 @@ export function Projects(props: { api: Api; refresh: number; onChanged: () => vo
                   </form>
                 ) : (
                   <div class="actions">
-                    {managed && !renaming && (
-                      <button class="btn btn-quiet" onClick={() => setRenaming({ key: p.key, name: p.name })}>
+                    {props.onOpen && !p.archived && (
+                      <button class="btn btn-primary" onClick={() => props.onOpen?.(p.key)}>
+                        {t("action.openProject")}
+                      </button>
+                    )}
+                    {props.onOpenBrief && !p.archived && (
+                      <button class="btn" onClick={() => props.onOpenBrief?.(p.key)}>
+                        {t("brief.button")}
+                      </button>
+                    )}
+                    {managed && renaming?.key !== p.key && (
+                      <button class="btn btn-quiet" onClick={() => { setDeleting(null); setRenaming({ key: p.key, name: p.name }); }}>
                         {t("action.rename")}
                       </button>
                     )}
@@ -131,7 +160,7 @@ export function Projects(props: { api: Api; refresh: number; onChanged: () => vo
                           {t("action.archive")}
                         </button>
                       ))}
-                    <button class="btn btn-quiet danger-text" onClick={() => setDeleting({ key: p.key, typed: "" })}>
+                    <button class="btn btn-quiet danger-text" onClick={() => { setRenaming(null); setDeleting({ key: p.key, typed: "" }); }}>
                       {t("action.delete")}
                     </button>
                   </div>

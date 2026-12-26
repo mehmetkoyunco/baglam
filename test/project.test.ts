@@ -31,9 +31,18 @@ describe("project identity", () => {
     expect(normalizeProject(ref.dir)).toBe(normalizeProject(d));
   });
 
+  it("does not treat an empty Git marker as the parent project", () => {
+    const parent = tmp();
+    const child = join(parent, "standalone");
+    mkdirSync(join(parent, ".git"));
+    mkdirSync(child);
+    expect(resolveDirectory(child)).toMatchObject({ key: normalizeProject(child), anchor: "folder", initialized: false });
+  });
+
   it("falls back to git root then dir", () => {
     const repo = tmp();
     mkdirSync(join(repo, ".git"));
+    writeFileSync(join(repo, ".git", "HEAD"), "ref: refs/heads/main\n");
     mkdirSync(join(repo, "pkg"));
     const viaGit = resolveDirectory(join(repo, "pkg"));
     expect(viaGit.key).toBe(normalizeProject(repo));
@@ -98,5 +107,26 @@ describe("project identity", () => {
       expect(isUnsafeProjectDir(process.env.WINDIR ?? "C:\\Windows")).toBe(true);
       expect(isUnsafeProjectDir(join(process.env.WINDIR ?? "C:\\Windows", "System32"))).toBe(true);
     }
+  });
+
+  it("inherits the main worktree's .baglam/project.json inside a linked git worktree", () => {
+    const base = tmp();
+    const mainRepo = join(base, "Ödeme Repo");
+    const linked = join(base, "Ödeme Worktree");
+    const wtGitDir = join(mainRepo, ".git", "worktrees", "wt1");
+    mkdirSync(wtGitDir, { recursive: true });
+    mkdirSync(linked, { recursive: true });
+    writeFileSync(join(mainRepo, ".git", "HEAD"), "ref: refs/heads/main\n");
+    writeFileSync(join(wtGitDir, "HEAD"), "ref: refs/heads/feat\n");
+    writeFileSync(join(wtGitDir, "commondir"), "../..\n");
+    writeFileSync(join(linked, ".git"), `gitdir: ${wtGitDir}\n`);
+
+    const created = createMarker(mainRepo, { name: "Ödeme API" });
+    const resolved = resolveDirectory(linked);
+    expect(resolved.initialized).toBe(true);
+    expect(resolved.anchor).toBe("marker");
+    expect(resolved.key).toBe(created.key);
+    expect(resolved.name).toBe("Ödeme API");
+    expect(resolved.dir).toBe(linked);
   });
 });

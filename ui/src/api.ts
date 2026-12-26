@@ -1,4 +1,21 @@
-import type { Entry, EntryPatch, GitSnapshot, Handoff, HistoryEvent, Kind, Overview, PendingEntry, ProjectRow, Status, TrustRule } from "./types";
+import type {
+  ActivityEvent,
+  BriefPreview,
+  Entry,
+  EntryPatch,
+  ExportPayload,
+  GitSnapshot,
+  Handoff,
+  HistoryEvent,
+  ImportSummary,
+  Kind,
+  NewEntryInput,
+  Overview,
+  PendingEntry,
+  ProjectRow,
+  Status,
+  TrustRule,
+} from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -35,6 +52,7 @@ export interface RecordQuery {
   status?: Status | "active" | "";
   kind?: Kind | "";
   agent?: string;
+  tag?: string;
   q?: string;
   limit?: number;
   offset?: number;
@@ -45,6 +63,7 @@ export const api = {
   overview: () => call<Overview>("GET", "/api/overview"),
   projects: (archived = false) => call<{ items: ProjectRow[] }>("GET", `/api/projects${archived ? "?archived=1" : ""}`).then((r) => r.items),
   pending: (project?: string) => call<{ items: PendingEntry[] }>("GET", `/api/pending${qs({ project })}`).then((r) => r.items),
+  addEntry: (input: NewEntryInput) => call<Entry>("POST", "/api/entries", input),
   approve: (id: string, note?: string) => call<Entry>("POST", `/api/entries/${id}/approve`, { note }),
   reject: (id: string, note?: string) => call<Entry>("POST", `/api/entries/${id}/reject`, { note }),
   edit: (id: string, patch: EntryPatch, opts: { base: Required<EntryPatch>; approve?: boolean; force?: boolean }) =>
@@ -78,6 +97,14 @@ export const api = {
     call<{ on: boolean }>("POST", `/api/projects/${encodeURIComponent(key)}/capture`, { on }).then((r) => r.on),
   setAutonomous: (key: string, on: boolean) =>
     call<{ on: boolean }>("POST", `/api/projects/${encodeURIComponent(key)}/autonomous`, { on }).then((r) => r.on),
+  exportData: (format: "json" | "md", project?: string) =>
+    call<ExportPayload>("GET", `/api/export${qs({ format, project })}`),
+  importData: (data: unknown, force = false) =>
+    call<ImportSummary>("POST", "/api/import", { data, ...(force ? { force: true } : {}) }),
+  brief: (project?: string, agent?: string) =>
+    call<BriefPreview>("GET", `/api/brief${qs({ project, agent })}`),
+  activity: (project?: string, limit?: number) =>
+    call<ActivityEvent[]>("GET", `/api/activity${qs({ project, limit })}`),
 };
 
 export type Api = typeof api;

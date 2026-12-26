@@ -67,6 +67,15 @@ export interface HistoryEvent {
   detail: string | null;
 }
 
+export interface ActivityEvent extends HistoryEvent {
+  seq: number;
+  entryId: string;
+  project: string;
+  kind: Kind;
+  title: string;
+  status: Status;
+}
+
 export type EntryPatch = Partial<Pick<NewEntry, "title" | "body" | "rationale" | "tags" | "audience" | "kind">>;
 
 export interface TrustRule {
@@ -468,6 +477,47 @@ export class ContextStore {
     }));
   }
 
+  /** Recent audit events across a project or the entire database, newest first. */
+  recentActivity(opts: { project?: string; limit?: number } = {}): ActivityEvent[] {
+    const limit = Math.max(1, Math.min(200, Math.floor(opts.limit ?? 50)));
+    const rows = (
+      opts.project
+        ? this.db
+            .prepare(
+              `SELECT ev.seq, ev.entry_id, ev.type, ev.actor, ev.at, ev.detail,
+                      e.project, e.kind, e.title, e.status
+               FROM events ev
+               JOIN entries e ON e.id = ev.entry_id
+               WHERE e.project = ?
+               ORDER BY ev.seq DESC
+               LIMIT ?`,
+            )
+            .all(opts.project, limit)
+        : this.db
+            .prepare(
+              `SELECT ev.seq, ev.entry_id, ev.type, ev.actor, ev.at, ev.detail,
+                      e.project, e.kind, e.title, e.status
+               FROM events ev
+               JOIN entries e ON e.id = ev.entry_id
+               ORDER BY ev.seq DESC
+               LIMIT ?`,
+            )
+            .all(limit)
+    ) as Row[];
+    return rows.map((r) => ({
+      seq: Number(r.seq),
+      entryId: r.entry_id as string,
+      type: r.type as EventType,
+      actor: r.actor as string,
+      at: Number(r.at),
+      detail: (r.detail as string | null) ?? null,
+      project: r.project as string,
+      kind: r.kind as Kind,
+      title: r.title as string,
+      status: r.status as Status,
+    }));
+  }
+
   /** Proposals from `agent` in `project` still waiting for review. */
   countPending(project: string, agent: string): number {
     const r = this.db
@@ -517,7 +567,7 @@ export class ContextStore {
     );
   }
 
-  /** Move every record (and its history) from one project key to another. Returns moved records. */
+  /** Move project data to a new key. Returns the number of records moved. */
   rekeyProject(from: string, to: string): number {
     if (from === to) return 0;
     let moved = 0;
@@ -528,6 +578,17 @@ export class ContextStore {
       // The project's own setting wins over the one recorded under its old path key.
       this.db.prepare("UPDATE OR IGNORE project_settings SET project = ? WHERE project = ?").run(to, from);
       this.db.prepare("DELETE FROM project_settings WHERE project = ?").run(from);
+      // Keep matching rules already on the destination; otherwise keep the oldest equivalent
+      // source rule and retain its id. NULL agent/kind are wildcards, so compare them with IS.
+      this.db.prepare(
+        `DELETE FROM trust_rules AS source WHERE source.project_id = :from AND EXISTS (
+           SELECT 1 FROM trust_rules AS other
+           WHERE other.agent IS source.agent AND other.kind IS source.kind
+             AND (other.project_id = :to OR (other.project_id = :from AND
+               (other.created_at, other.rowid) < (source.created_at, source.rowid)))
+         )`,
+      ).run({ from, to });
+      this.db.prepare("UPDATE trust_rules SET project_id = ? WHERE project_id = ?").run(to, from);
     });
     return moved;
   }
@@ -549,13 +610,15 @@ export class ContextStore {
       .run(ref.key, ref.name, ref.dir, this.clock());
   }
 
-  /** Every project the owner has: registered ones and path-keyed ones that hold records. */
+  /** Registered projects, plus path-keyed projects with records, current tasks, or non-default settings. */
   listProjects(opts: { includeArchived?: boolean } = {}): ProjectRow[] {
     const rows = this.db
       .prepare(
         `WITH keys AS (
            SELECT id AS key FROM projects
            UNION SELECT DISTINCT project FROM entries
+           UNION SELECT DISTINCT project FROM handoffs WHERE expires_at > :now
+           UNION SELECT project FROM project_settings WHERE autonomous = 1 OR auto_capture = 0
          )
          SELECT k.key, p.name, p.last_path, p.archived_at,
            (SELECT count(*) FROM entries e WHERE e.project = k.key AND e.status = 'approved'
@@ -654,6 +717,7 @@ export class ContextStore {
     status?: Status | "active";
     kind?: Kind;
     agent?: string;
+    tag?: string;
     text?: string;
     limit?: number;
     offset?: number;
@@ -678,6 +742,10 @@ export class ContextStore {
     if (opts.agent) {
       where.push("e.source_agent = :agent");
       params.agent = opts.agent;
+    }
+    if (opts.tag) {
+      where.push("EXISTS (SELECT 1 FROM json_each(e.tags) WHERE LOWER(value) = LOWER(:tag))");
+      params.tag = opts.tag;
     }
     const match = opts.text ? toFtsQuery(opts.text) : null;
     if (match) {

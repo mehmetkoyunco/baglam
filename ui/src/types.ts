@@ -104,9 +104,32 @@ export interface Tool {
 
 export interface Overview {
   user: string;
+  version?: string;
   projects: ProjectRow[];
   pendingTotal: number;
   tools: Tool[];
+}
+
+export interface BriefPreview {
+  project: { key: string; name: string; path: string | null } | null;
+  agent: string;
+  text: string | null;
+  tokensUsed: number;
+  budgetTokens: number;
+  activeCount: number;
+  pendingCount: number;
+  byKind: Record<Kind, number>;
+  expiringSoon: number;
+  handoffCount: number;
+}
+
+export interface ActivityEvent extends HistoryEvent {
+  seq: number;
+  entryId: string;
+  project: string;
+  kind: Kind;
+  title: string;
+  status: Status;
 }
 
 export interface SecretFinding {
@@ -121,6 +144,35 @@ export interface EntryPatch {
   body?: string;
   rationale?: string;
   kind?: Kind;
+}
+
+export interface NewEntryInput {
+  project: string;
+  kind: Kind;
+  title: string;
+  body: string;
+  rationale?: string;
+  tags?: string[];
+  audience?: string[];
+  ttlDays?: number;
+  supersedes?: string;
+  force?: boolean;
+}
+
+export interface ExportPayload {
+  format: "json" | "md";
+  filename: string;
+  content: string;
+}
+
+export interface ImportSummary {
+  imported: number;
+  approvedNow: number;
+  handoffs: number;
+  autonomousInFile: string[];
+  skipped: number;
+  failures: { id: string; reason: string }[];
+  blocked: { id: string; findings: SecretFinding[] }[];
 }
 
 /** Agent ids `baglam setup` writes; offered as choices for trust rules. */

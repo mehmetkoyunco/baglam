@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -21,6 +21,7 @@ describe("resolveProjectFor", () => {
   it("project_path wins even when cwd is a valid project", () => {
     const a = tmp(), repo = tmp();
     mkdirSync(join(repo, ".git"));
+    writeFileSync(join(repo, ".git", "HEAD"), "ref: refs/heads/main\n");
     const r = resolveProjectFor({ projectPath: a, cwd: repo });
     expect(r).toMatchObject({ ok: true, via: "project_path" });
   });
@@ -40,6 +41,7 @@ describe("resolveProjectFor", () => {
   it("an unsafe project_path is refused, never falls through", () => {
     const d = tmp();
     mkdirSync(join(d, ".git"));
+    writeFileSync(join(d, ".git", "HEAD"), "ref: refs/heads/main\n");
     const r = resolveProjectFor({ projectPath: homedir(), cwd: d });
     expect(r).toMatchObject({ ok: false, reason: "invalid" });
     if (!r.ok) expect(r.message).toMatch(/home|not allowed/i);
@@ -62,6 +64,7 @@ describe("resolveProjectFor", () => {
     expect(resolveProjectFor({ cwd: plain })).toMatchObject({ ok: false, reason: "unknown" });
     const repo = tmp();
     mkdirSync(join(repo, ".git"));
+    writeFileSync(join(repo, ".git", "HEAD"), "ref: refs/heads/main\n");
     expect(resolveProjectFor({ cwd: repo })).toMatchObject({ ok: true, via: "cwd" });
   });
 

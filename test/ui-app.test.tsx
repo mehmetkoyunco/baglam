@@ -3,7 +3,12 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { act, render, screen, fireEvent, waitFor, cleanup } from "@testing-library/preact";
 import { dict, historyLabel, pickLanguage, translator, I18nProvider } from "../ui/src/i18n.js";
 import { Records } from "../ui/src/screens/Records.js";
+import { Settings } from "../ui/src/screens/Settings.js";
 import { EntryCard } from "../ui/src/components/EntryCard.js";
+import { CommandPalette } from "../ui/src/components/CommandPalette.js";
+import { BriefModal } from "../ui/src/components/BriefModal.js";
+import { ActivityModal } from "../ui/src/components/ActivityModal.js";
+import { ShortcutsModal } from "../ui/src/components/ShortcutsModal.js";
 import { Inbox } from "../ui/src/screens/Inbox.js";
 import { App } from "../ui/src/app.js";
 import { ApiError, type Api } from "../ui/src/api.js";
@@ -358,5 +363,215 @@ describe("Inbox", () => {
       </I18nProvider>,
     );
     expect(await screen.findByText(/Nothing to review/)).toBeTruthy();
+  });
+
+  it("Records screen adds a new record and handles secret and similar warnings", async () => {
+    const existing = entry({ id: "c100", status: "approved", title: "Use Postgres", body: "Primary DB is Postgres 16." });
+    const addEntry = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError(409, "similar", { similar: [existing] }))
+      .mockResolvedValueOnce(entry({ id: "c101", status: "approved", title: "Use Postgres 17", supersedes: "c100" }));
+    const api = fakeApi([], {
+      records: async () => ({ items: [existing], total: 1 }),
+      recordAgents: async () => ["claude-code"],
+      addEntry,
+    } as Partial<Api>);
+
+    render(
+      <I18nProvider lang="en">
+        <ToastProvider>
+          <Records api={api} project="p" refresh={0} onChanged={() => {}} />
+        </ToastProvider>
+      </I18nProvider>,
+    );
+
+    await screen.findByText("Use Postgres");
+    fireEvent.click(screen.getByRole("button", { name: "+ Add record" }));
+    fireEvent.input(screen.getByLabelText("Title"), { target: { value: "Use Postgres 17" } });
+    fireEvent.input(screen.getByLabelText("Content"), { target: { value: "Upgraded to Postgres 17." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    const replaceBtn = await screen.findByRole("button", { name: "Replace c100" });
+    fireEvent.click(replaceBtn);
+    await waitFor(() =>
+      expect(addEntry).toHaveBeenLastCalledWith(
+        expect.objectContaining({ project: "p", title: "Use Postgres 17", supersedes: "c100" }),
+      ),
+    );
+  });
+
+  it("Records screen replaces an approved record inline", async () => {
+    const existing = entry({ id: "c200", status: "approved", title: "Old rule", body: "Old body", tags: ["api"] });
+    const addEntry = vi.fn(async () => entry({ id: "c201", status: "approved", title: "New rule", supersedes: "c200" }));
+    const api = fakeApi([], {
+      records: async () => ({ items: [existing], total: 1 }),
+      recordAgents: async () => ["claude-code"],
+      addEntry,
+    } as Partial<Api>);
+
+    render(
+      <I18nProvider lang="en">
+        <ToastProvider>
+          <Records api={api} project="p" refresh={0} onChanged={() => {}} />
+        </ToastProvider>
+      </I18nProvider>,
+    );
+
+    await screen.findByText("Old rule");
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+    fireEvent.input(screen.getByLabelText("Title"), { target: { value: "New rule" } });
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+    await waitFor(() =>
+      expect(addEntry).toHaveBeenCalledWith(
+        expect.objectContaining({ project: "p", title: "New rule", supersedes: "c200", tags: ["api"] }),
+      ),
+    );
+  });
+
+  it("CommandPalette searches records and triggers actions, BriefModal previews agent brief, and ShortcutsModal renders keys", async () => {
+    const hit = entry({ id: "c300", status: "approved", title: "Strict TypeScript", body: "Always enable strict mode." });
+    const onJumpRecord = vi.fn();
+    const onNavigate = vi.fn();
+    const onClose = vi.fn();
+    const brief = vi.fn(async (_project?: string, agent?: string) => ({
+      project: { key: "p", name: "App", path: "/repo" },
+      agent: agent ?? "*",
+      text: `# Shared project context\nYou are: ${agent ?? "any-agent"}\nStrict TypeScript`,
+      tokensUsed: 180,
+      budgetTokens: 2000,
+      activeCount: 1,
+      pendingCount: 0,
+      byKind: { decision: 1, convention: 0, preference: 0, fact: 0, warning: 0 },
+      expiringSoon: 0,
+      handoffCount: 0,
+    }));
+    const api = fakeApi([], {
+      records: async () => ({ items: [hit], total: 1 }),
+      brief,
+    } as Partial<Api>);
+
+    render(
+      <I18nProvider lang="en">
+        <ToastProvider>
+          <CommandPalette
+            api={api}
+            project="p"
+            projects={[{ key: "p", name: "App", path: "/repo", archived: false, approved: 1, pending: 0, lastActivity: null }]}
+            theme="system"
+            onClose={onClose}
+            onNavigate={onNavigate}
+            onSelectProject={() => {}}
+            onJumpRecord={onJumpRecord}
+            onNewRecord={() => {}}
+            onOpenBrief={() => {}}
+            onOpenShortcuts={() => {}}
+            onCycleTheme={() => {}}
+            onToggleLang={() => {}}
+          />
+        </ToastProvider>
+      </I18nProvider>,
+    );
+
+    const search = screen.getByPlaceholderText("Search records, jump to a screen, or run an action…");
+    fireEvent.input(search, { target: { value: "Strict" } });
+    fireEvent.click(await screen.findByText("Strict TypeScript"));
+    expect(onJumpRecord).toHaveBeenCalledWith(expect.objectContaining({ id: "c300" }));
+    cleanup();
+
+    render(
+      <I18nProvider lang="en">
+        <ToastProvider>
+          <BriefModal api={api} project="p" onClose={() => {}} />
+        </ToastProvider>
+      </I18nProvider>,
+    );
+    await screen.findByText(/~180 \/ 2000 tokens/);
+    fireEvent.change(screen.getByLabelText("Preview as"), { target: { value: "codex" } });
+    await waitFor(() => expect(brief).toHaveBeenCalledWith("p", "codex"));
+    cleanup();
+
+    render(
+      <I18nProvider lang="en">
+        <ShortcutsModal onClose={() => {}} />
+      </I18nProvider>,
+    );
+    expect(screen.getByText("Keyboard shortcuts")).toBeTruthy();
+    expect(screen.getByText("Open command palette")).toBeTruthy();
+  });
+
+  it("Records renders Memory Pulse, kind filter pills, and clickable tags; Settings supports theme selection", async () => {
+    const rec = entry({ id: "c400", status: "approved", kind: "warning", title: "Never push force", body: "Protect main.", tags: ["git"] });
+    const recordsFn = vi.fn(async () => ({ items: [rec], total: 1 }));
+    const onTheme = vi.fn();
+    const api = fakeApi([], {
+      records: recordsFn,
+      recordAgents: async () => ["claude-code"],
+      brief: async () => ({
+        project: { key: "p", name: "App", path: "/repo" },
+        agent: "*",
+        text: "# brief",
+        tokensUsed: 200,
+        budgetTokens: 2000,
+        activeCount: 1,
+        pendingCount: 2,
+        byKind: { decision: 0, convention: 0, preference: 0, fact: 0, warning: 1 },
+        expiringSoon: 0,
+        handoffCount: 0,
+      }),
+      trust: async () => [],
+      autonomous: async () => false,
+      capture: async () => true,
+    } as Partial<Api>);
+
+    const onOpenInbox = vi.fn();
+    render(
+      <I18nProvider lang="en">
+        <ToastProvider>
+          <Records api={api} project="p" refresh={0} onChanged={() => {}} onOpenBrief={() => {}} onOpenInbox={onOpenInbox} />
+        </ToastProvider>
+      </I18nProvider>,
+    );
+
+    await screen.findByText("Never push force");
+    await screen.findByText("10%");
+    fireEvent.click(screen.getByRole("button", { name: "#git" }));
+    await waitFor(() => expect(recordsFn).toHaveBeenCalledWith(expect.objectContaining({ tag: "git" })));
+    fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
+    await waitFor(() => expect(recordsFn).toHaveBeenLastCalledWith(expect.objectContaining({ tag: "", q: "" })));
+    fireEvent.click(screen.getByRole("button", { name: /Review/ }));
+    expect(onOpenInbox).toHaveBeenCalled();
+    cleanup();
+
+    render(
+      <I18nProvider lang="en">
+        <ToastProvider>
+          <Settings api={api} project="p" projectName={() => "App"} tools={[]} lang="en" onLang={() => {}} theme="system" onTheme={onTheme} refresh={0} />
+        </ToastProvider>
+      </I18nProvider>,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Light" }));
+    expect(onTheme).toHaveBeenCalledWith("light");
+    cleanup();
+
+    const onJump = vi.fn();
+    render(
+      <I18nProvider lang="en">
+        <ActivityModal
+          api={fakeApi([], {
+            activity: async () => [
+              { seq: 2, entryId: "c1", project: "p", kind: "decision", title: "Use SQLite", status: "approved", type: "approved", actor: "owner", at: Date.now(), detail: "Verified" },
+            ],
+          })}
+          project="p"
+          projectName={() => "App"}
+          onJump={onJump}
+          onClose={() => {}}
+        />
+      </I18nProvider>,
+    );
+    const actItem = await screen.findByText("Use SQLite");
+    fireEvent.click(actItem);
+    expect(onJump).toHaveBeenCalledWith(expect.objectContaining({ entryId: "c1", title: "Use SQLite" }));
+    cleanup();
   });
 });

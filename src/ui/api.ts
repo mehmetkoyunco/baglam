@@ -6,7 +6,9 @@ import type { HookClient } from "../hooks/normalize.js";
 import { HttpError, route, type Route } from "./http.js";
 import { existsSync } from "node:fs";
 import { gitSnapshot } from "../git.js";
-import { resumePrompt } from "../format.js";
+import { briefBudgetFromEnv, formatBrief, resumePrompt, sharedResumeRecords } from "../format.js";
+import { exportJson, exportMarkdown, importJson } from "../portable.js";
+import { VERSION } from "../version.js";
 import type { PanelContext } from "./server.js";
 
 type Body = Record<string, unknown>;
@@ -97,6 +99,7 @@ export function panelApi(ctx: PanelContext): Route[] {
       const seen = store.hookSeen();
       return {
         user,
+        version: VERSION,
         projects,
         pendingTotal: projects.reduce((n, p) => n + p.pending, 0),
         tools: probeTools(query.get("fresh") === "1").map((t) => ({
@@ -119,6 +122,39 @@ export function panelApi(ctx: PanelContext): Route[] {
     route("GET", "/api/pending", ({ query }) => ({
       items: store.pending(query.get("project") || undefined).map(withSimilar),
     })),
+
+    route("POST", "/api/entries", ({ body }) => {
+      const b = obj(body);
+      const project = str(b.project, "project")!;
+      const kind = kindOf(b.kind);
+      if (!kind) throw new HttpError(400, `kind must be one of: ${KINDS.join(", ")}`);
+      const title = str(b.title, "title")!;
+      const content = str(b.body, "body")!;
+      const rationale = str(b.rationale, "rationale", { optional: true });
+      const tags = strList(b.tags, "tags");
+      const audience = strList(b.audience, "audience");
+      const supersedes = str(b.supersedes, "supersedes", { optional: true });
+      let ttlDays: number | undefined;
+      if (b.ttlDays !== undefined && b.ttlDays !== null && b.ttlDays !== "") {
+        const n = Number(b.ttlDays);
+        if (!Number.isInteger(n) || n < 1 || n > 3650) {
+          throw new HttpError(400, "ttlDays must be a whole number between 1 and 3650");
+        }
+        ttlDays = n;
+      }
+      const force = b.force === true;
+      const secrets = scanEntryFields({ title, body: content, rationale, tags, audience });
+      if (secrets.length && !force) {
+        throw new HttpError(409, "This looks like it contains a secret. Confirm to save it anyway.", { secrets });
+      }
+      if (!force && !supersedes) {
+        const similar = store.findSimilar(project, { title, body: content }, { kind, limit: 3 });
+        if (similar.length) {
+          throw new HttpError(409, "This looks similar to an existing record. Confirm to keep both, or replace the existing one.", { similar });
+        }
+      }
+      return store.addApproved({ project, kind, title, body: content, rationale, tags, audience, ttlDays, supersedes }, user);
+    }),
 
     route("POST", "/api/entries/:id/approve", ({ params, body }) =>
       store.approve(params.id, user, str(obj(body).note, "note", { optional: true })),
@@ -183,6 +219,7 @@ export function panelApi(ctx: PanelContext): Route[] {
         status: status as Status | "active" | undefined,
         kind: kindOf(query.get("kind")),
         agent: query.get("agent") || undefined,
+        tag: query.get("tag") || undefined,
         text: query.get("q") || undefined,
         limit: intParam(query, "limit", 50, 200),
         offset: intParam(query, "offset", 0, 1_000_000),
@@ -231,7 +268,7 @@ export function panelApi(ctx: PanelContext): Route[] {
       if (!handoff) throw new HttpError(404, `no task in progress on ${params.branch}`);
       const git = handoff.dir && existsSync(handoff.dir) ? await gitSnapshot(handoff.dir, handoff.updatedAt) : null;
       const projectName = store.listProjects({ includeArchived: true }).find((p) => p.key === params.project)?.name ?? params.project;
-      const records = store.query({ project: params.project, status: "active", limit: 50 }).items;
+      const records = sharedResumeRecords(store, params.project);
       return { text: resumePrompt({ projectName, dir: handoff.dir, handoff, git, records }) };
     }),
 
@@ -283,6 +320,113 @@ export function panelApi(ctx: PanelContext): Route[] {
     route("DELETE", "/api/trust/:id", ({ params }) => {
       if (!store.removeTrustRule(params.id)) throw new HttpError(404, `no trust rule ${params.id}`);
       return { ok: true };
+    }),
+
+    // ---- Export & import ----
+
+    route("GET", "/api/export", ({ query }) => {
+      const format = query.get("format") || "json";
+      if (format !== "json" && format !== "md") throw new HttpError(400, "format must be json or md");
+      const project = query.get("project") || undefined;
+      if (format === "md") {
+        if (!project) throw new HttpError(400, "choose a project to export Markdown");
+        const projectName = store.listProjects({ includeArchived: true }).find((p) => p.key === project)?.name ?? "project";
+        const slug = projectName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "context";
+        return { format: "md", filename: `${slug}-CONTEXT.md`, content: exportMarkdown(store, project) };
+      }
+      const data = exportJson(store, { project });
+      const date = new Date().toISOString().slice(0, 10);
+      const suffix = project
+        ? (store.listProjects({ includeArchived: true }).find((p) => p.key === project)?.name ?? "project")
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-|-$/g, "") || "project"
+        : "all";
+      return { format: "json", filename: `baglam-${suffix}-${date}.json`, content: JSON.stringify(data, null, 2) };
+    }),
+
+    route("POST", "/api/import", ({ body }) => {
+      const b = obj(body);
+      if (b.data === undefined) throw new HttpError(400, "data is required");
+      return importJson(store, b.data, { force: b.force === true, by: user, source: "panel" });
+    }, { maxBody: 10_000_000 }),
+
+    // ---- Live agent brief preview, activity timeline & memory pulse stats ----
+
+    route("GET", "/api/activity", ({ query }) => {
+      return store.recentActivity({
+        project: query.get("project") || undefined,
+        limit: intParam(query, "limit", 50, 200),
+      });
+    }),
+
+    route("GET", "/api/brief", async ({ query }) => {
+      const projectKey = query.get("project") || undefined;
+      const agent = query.get("agent")?.trim() || "*";
+      const budgetTokens = briefBudgetFromEnv();
+      const now = Date.now();
+      const weekMs = 7 * 24 * 3_600_000;
+      const byKind: Record<Kind, number> = { decision: 0, convention: 0, preference: 0, fact: 0, warning: 0 };
+
+      if (!projectKey) {
+        const allProjects = store.listProjects();
+        const active = store.query({ status: "active", limit: 2000, offset: 0 });
+        let expiringSoon = 0;
+        for (const e of active.items) {
+          byKind[e.kind]++;
+          if (e.expiresAt && e.expiresAt - now <= weekMs && e.expiresAt > now) expiringSoon++;
+        }
+        const handoffCount = store.listHandoffs().filter((h) => h.status !== "done").length;
+        return {
+          project: null,
+          agent,
+          text: null,
+          tokensUsed: 0,
+          budgetTokens,
+          activeCount: active.total,
+          pendingCount: allProjects.reduce((n, p) => n + p.pending, 0),
+          byKind,
+          expiringSoon,
+          handoffCount,
+        };
+      }
+
+      const row = store.listProjects({ includeArchived: true }).find((p) => p.key === projectKey);
+      if (!row) throw new HttpError(404, `unknown project ${projectKey}`);
+
+      const visible = store.visible(projectKey, agent, { limit: 200 });
+      const activeAll = store.query({ project: projectKey, status: "active", limit: 2000, offset: 0 });
+      let expiringSoon = 0;
+      for (const e of activeAll.items) {
+        byKind[e.kind]++;
+        if (e.expiresAt && e.expiresAt - now <= weekMs && e.expiresAt > now) expiringSoon++;
+      }
+
+      const handoffs = store.listHandoffs(projectKey).filter((h) => h.status !== "done");
+      const live = handoffs[0];
+      const git = live?.dir && existsSync(live.dir) ? await gitSnapshot(live.dir, live.updatedAt) : null;
+      const text = formatBrief({
+        project: { key: row.key, name: row.name, dir: row.path ?? "", initialized: true, anchor: "marker" },
+        agent: agent === "*" ? "any-agent" : agent,
+        entries: visible,
+        pendingCount: row.pending,
+        budgetTokens,
+        total: activeAll.total,
+        ...(live ? { handoff: { live, git, otherBranches: handoffs.slice(1) } } : {}),
+      });
+
+      return {
+        project: { key: row.key, name: row.name, path: row.path },
+        agent,
+        text,
+        tokensUsed: Math.ceil(text.length / 4),
+        budgetTokens,
+        activeCount: activeAll.total,
+        pendingCount: row.pending,
+        byKind,
+        expiringSoon,
+        handoffCount: handoffs.length,
+      };
     }),
   ];
 }

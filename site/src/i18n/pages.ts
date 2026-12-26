@@ -12,4 +12,4 @@ export function href(lang: Lang, page: Page, hash = ""): string {
 }
 
 /** The public source repository. */
-export const REPO_URL = "https://github.com/Mehmet274634/baglam";
+export const REPO_URL = "https://github.com/mehmetkoyunco/baglam";

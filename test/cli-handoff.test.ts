@@ -65,12 +65,16 @@ describe("baglam auto / handoff / review", () => {
 
   it("handoff --copy puts a resume prompt on the clipboard", async () => {
     store.checkpoint({ project: P, branch: "main", agent: "claude-code", goal: "Stripe checkout", next: ["tests"] });
+    store.approve(store.propose({
+      project: P, kind: "convention", title: "Shared menu convention", body: "Use short labels.", sourceAgent: "codex",
+    }).id, "human:ev");
     const clip = process.platform === "win32" ? "powershell" : process.platform === "darwin" ? "pbcopy" : "xclip";
     let copied = "";
     host = testHost({ commands: { [clip]: (_args, input) => ((copied = input ?? ""), { code: 0 }) } });
     expect(await runAsync(["handoff", "--branch", "main", "--copy"])).toBe(0);
     expect(copied).toMatch(/continuing a task/i);
     expect(copied).toContain("Stripe checkout");
+    expect(copied).toContain("Shared menu convention: Use short labels.");
     expect(out.join("\n")).toMatch(/Copied/);
   });
 

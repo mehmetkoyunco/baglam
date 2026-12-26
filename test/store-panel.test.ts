@@ -51,6 +51,24 @@ describe("store: panel support", () => {
     expect(rows.every((r) => typeof r.lastActivity === "number")).toBe(true);
   });
 
+  it("rekeys path-scoped trust rules without broadening scope or duplicating equivalent rules", () => {
+    const global = store.addTrustRule({ projectId: null, kind: "warning" });
+    const existing = store.addTrustRule({ projectId: A, agent: "codex" });
+    const redundant = store.addTrustRule({ projectId: PATH_KEY, agent: "codex" });
+    const retained = store.addTrustRule({ projectId: PATH_KEY, kind: "fact" });
+    const duplicate = store.addTrustRule({ projectId: PATH_KEY, kind: "fact" });
+    store.rekeyProject(PATH_KEY, A);
+
+    expect(store.listTrustRules()).toEqual([global, existing, { ...retained, projectId: A }]);
+    expect(store.listTrustRules(PATH_KEY)).toEqual([global]);
+    expect(store.removeTrustRule(redundant.id)).toBe(false);
+    expect(store.removeTrustRule(duplicate.id)).toBe(false);
+    expect(store.matchTrustRule(A, "cursor", "fact")?.id).toBe(retained.id);
+    expect(store.matchTrustRule("other", "cursor", "fact")).toBeUndefined();
+    store.rekeyProject(PATH_KEY, A);
+    expect(store.listTrustRules()).toHaveLength(3);
+  });
+
   it("rename, archive hides from default list and restore brings back", () => {
     store.touchProject({ key: A, name: "app", dir: "c:/work/app" });
     store.renameProject(A, "Main app");

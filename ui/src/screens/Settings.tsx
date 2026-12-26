@@ -1,10 +1,23 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { Api } from "../api";
-import { KINDS, KNOWN_AGENTS, type Kind, type Tool, type TrustRule } from "../types";
+import { KINDS, KNOWN_AGENTS, type ImportSummary, type Kind, type Tool, type TrustRule } from "../types";
 import { relativeTime, useI18n, type Lang } from "../i18n";
 import { useToast } from "../toast";
 import { AutonomousSwitch } from "../components/AutonomousSwitch";
 import { AutoCaptureSwitch } from "../components/AutoCaptureSwitch";
+import type { Theme } from "../components/CommandPalette";
+
+function downloadText(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export function Settings(props: {
   api: Api;
@@ -13,6 +26,8 @@ export function Settings(props: {
   tools: Tool[];
   lang: Lang;
   onLang: (lang: Lang) => void;
+  theme?: Theme;
+  onTheme?: (theme: Theme) => void;
   onChanged?: () => void;
   refresh: number;
 }) {
@@ -23,6 +38,57 @@ export function Settings(props: {
   const [agent, setAgent] = useState("");
   const [kind, setKind] = useState<Kind | "">("");
   const [perm, setPerm] = useState(typeof Notification === "undefined" ? "unsupported" : Notification.permission);
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [importSummary, setImportSummary] = useState<ImportSummary | null>(null);
+  const [lastImportPayload, setLastImportPayload] = useState<unknown>(null);
+  const [dragging, setDragging] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  async function doExport(format: "json" | "md") {
+    setTransferBusy(true);
+    try {
+      const payload = await props.api.exportData(format, props.project);
+      downloadText(payload.filename, payload.content, format === "json" ? "application/json;charset=utf-8" : "text/markdown;charset=utf-8");
+      toast(t("toast.exported", { file: payload.filename }));
+    } catch (err) {
+      toast(t("toast.error", { msg: (err as Error).message }), "error");
+    } finally {
+      setTransferBusy(false);
+    }
+  }
+
+  async function runImport(parsed: unknown, force = false) {
+    setTransferBusy(true);
+    try {
+      const res = await props.api.importData(parsed, force);
+      setImportSummary(res);
+      setLastImportPayload(res.blocked.length > 0 ? parsed : null);
+      if (res.blocked.length) {
+        toast(t("toast.importBlocked", { n: res.imported, blocked: res.blocked.length }));
+      } else {
+        toast(t("toast.imported", { n: res.imported, skipped: res.skipped }));
+      }
+      props.onChanged?.();
+    } catch (err) {
+      toast(t("toast.error", { msg: (err as Error).message }), "error");
+    } finally {
+      setTransferBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  }
+
+  async function doImport(file: File | undefined) {
+    if (!file) return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(await file.text());
+    } catch {
+      toast(t("settings.backup.invalidJson"), "error");
+      if (fileRef.current) fileRef.current.value = "";
+      return;
+    }
+    await runImport(parsed, false);
+  }
 
   const load = () =>
     props.api
@@ -182,6 +248,92 @@ export function Settings(props: {
           </ul>
         )}
       </div>
+
+      <div class="panel">
+        <h2>{t("settings.backup.title")}</h2>
+        <p class="muted">{t("settings.backup.body")}</p>
+        <div class="actions backup-actions">
+          <button class="btn" disabled={transferBusy} onClick={() => void doExport("json")}>
+            {t("action.exportJson")}
+          </button>
+          <button class="btn" disabled={transferBusy || !props.project} onClick={() => void doExport("md")}>
+            {t("action.exportMd")}
+          </button>
+          <button class="btn btn-quiet" disabled={transferBusy} onClick={() => fileRef.current?.click()}>
+            {t("action.importJson")}
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".json,application/json"
+            aria-label={t("action.importJson")}
+            class="sr-only"
+            onChange={(e) => void doImport(e.currentTarget.files?.[0])}
+          />
+        </div>
+        <div
+          class={`dropzone small muted${dragging ? " is-drag" : ""}`}
+          role="button"
+          tabIndex={0}
+          onClick={() => fileRef.current?.click()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              fileRef.current?.click();
+            }
+          }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            void doImport(e.dataTransfer?.files?.[0]);
+          }}
+        >
+          {t("settings.backup.dropHint")}
+        </div>
+        {!props.project && <p class="muted small">{t("settings.backup.mdNeedsProject")}</p>}
+        {importSummary && (
+          <div class="import-summary small">
+            <p>{t("settings.backup.summary", { imported: importSummary.imported, skipped: importSummary.skipped, handoffs: importSummary.handoffs })}</p>
+            {importSummary.blocked.length > 0 && (
+              <div class="warn">
+                <p>{t("settings.backup.blockedNote", { n: importSummary.blocked.length })}</p>
+                {lastImportPayload !== null && (
+                  <div class="actions">
+                    <button type="button" class="btn btn-danger" disabled={transferBusy} onClick={() => void runImport(lastImportPayload, true)}>
+                      {t("settings.backup.forceImport")}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+            {importSummary.failures.length > 0 && <p class="warn">{t("settings.backup.failedNote", { n: importSummary.failures.length })}</p>}
+          </div>
+        )}
+      </div>
+
+      {props.onTheme && (
+        <div class="panel">
+          <h2>{t("settings.theme.title")}</h2>
+          <div class="segmented" role="radiogroup" aria-label={t("settings.theme.title")}>
+            {(["system", "dark", "light"] as Theme[]).map((mode) => (
+              <button
+                key={mode}
+                role="radio"
+                aria-checked={(props.theme ?? "system") === mode}
+                class={(props.theme ?? "system") === mode ? "on" : ""}
+                onClick={() => props.onTheme?.(mode)}
+              >
+                {t(`settings.theme.${mode}`)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div class="panel">
         <h2>{t("settings.notify.title")}</h2>

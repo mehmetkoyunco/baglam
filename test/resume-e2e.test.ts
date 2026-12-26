@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -54,5 +54,40 @@ describe.skipIf(!hasGit)("handoff end to end", () => {
     const h = store.listHandoffs()[0];
     expect(h).toMatchObject({ goal: "Stripe checkout flow", agent: "codex", done: ["form validation", "verify signature"] });
     await b.close();
+  });
+  it("keeps the same project’s detached worktrees separate from each other and legacy handoffs", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "baglam-e2e-detached-"));
+    const first = join(mkdtempSync(join(tmpdir(), "baglam-first-")), "tree");
+    const second = join(mkdtempSync(join(tmpdir(), "baglam-second-")), "tree");
+    const project = "4b2fa935-640f-4389-868b-4e4c5ac032f4";
+    git(repo, "init", "-q", "-b", "main");
+    mkdirSync(join(repo, ".baglam"));
+    writeFileSync(join(repo, ".baglam", "project.json"), JSON.stringify({ id: project, name: "Shared project" }));
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "create project");
+    git(repo, "worktree", "add", "-q", "--detach", first, "HEAD");
+    git(repo, "worktree", "add", "-q", "--detach", second, "HEAD");
+    const store = new ContextStore(":memory:");
+    store.checkpoint({ project, branch: "detached", goal: "Old detached task", agent: "codex" });
+    const a = await connect(store, first, "claude-code");
+    const b = await connect(store, second, "codex");
+    try {
+      const one = await a.callTool({ name: "context_checkpoint", arguments: { goal: "First detached task" } });
+      expect(one.isError).not.toBe(true);
+      const two = await b.callTool({ name: "context_checkpoint", arguments: { goal: "Second detached task" } });
+      expect(two.isError).not.toBe(true);
+
+      const firstTask = text(await a.callTool({ name: "context_handoff", arguments: {} }));
+      const secondTask = text(await b.callTool({ name: "context_handoff", arguments: {} }));
+      expect(firstTask).toContain("First detached task");
+      expect(firstTask).not.toContain("Second detached task");
+      expect(firstTask).not.toContain("Old detached task");
+      expect(secondTask).toContain("Second detached task");
+      expect(secondTask).not.toContain("First detached task");
+      expect(store.listHandoffs(project).map((h) => h.goal).sort()).toEqual(["First detached task", "Old detached task", "Second detached task"]);
+    } finally {
+      await Promise.all([a.close(), b.close()]);
+      store.close();
+    }
   });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "./api";
-import type { Overview } from "./types";
+import type { Entry, Overview } from "./types";
 import { I18nProvider, pickLanguage, translator, type Lang } from "./i18n";
 import { ToastProvider } from "./toast";
 import { Inbox } from "./screens/Inbox";
@@ -9,8 +9,11 @@ import { Projects } from "./screens/Projects";
 import { Settings } from "./screens/Settings";
 import { ContinueSection } from "./components/ContinueSection";
 import { ReviewList } from "./components/ReviewList";
+import { CommandPalette, type Screen, type Theme } from "./components/CommandPalette";
+import { BriefModal } from "./components/BriefModal";
+import { ActivityModal } from "./components/ActivityModal";
+import { ShortcutsModal } from "./components/ShortcutsModal";
 
-type Screen = "inbox" | "records" | "projects" | "settings";
 const SCREENS: Screen[] = ["inbox", "records", "projects", "settings"];
 
 const store = {
@@ -36,6 +39,9 @@ const screenFromPath = (): Screen => {
   return SCREENS.includes(s) ? s : "inbox";
 };
 
+const typingIn = (el: EventTarget | null) =>
+  el instanceof HTMLElement && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
+
 const ICONS: Record<Screen, string> = {
   inbox: "M4 13h4l2 3h4l2-3h4M5 5h14l1 8v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5z",
   records: "M6 4h9l4 4v12H6zM14 4v5h5M9 13h7M9 17h7",
@@ -48,13 +54,24 @@ export function App() {
     const saved = store.get("baglam.lang");
     return saved === "en" || saved === "tr" ? saved : pickLanguage(navigator.language);
   });
+  const [theme, setTheme] = useState<Theme>(() => {
+    const saved = store.get("baglam.theme");
+    return saved === "dark" || saved === "light" || saved === "system" ? saved : "system";
+  });
   const [screen, setScreen] = useState<Screen>(screenFromPath);
   const [project, setProject] = useState<string | undefined>(() => store.get("baglam.project") ?? undefined);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [expired, setExpired] = useState(false);
   const [offline, setOffline] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [briefOpen, setBriefOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [recordQuery, setRecordQuery] = useState<string | undefined>(undefined);
+  const [openAddSignal, setOpenAddSignal] = useState(0);
   const lastPending = useRef<number | null>(null);
+  const chordRef = useRef<{ key: string; at: number } | null>(null);
   const t = translator(lang);
   const currentTranslation = useRef(t);
   currentTranslation.current = t;
@@ -63,6 +80,12 @@ export function App() {
     document.documentElement.lang = lang;
     store.set("baglam.lang", lang);
   }, [lang]);
+
+  useEffect(() => {
+    if (theme === "system") delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = theme;
+    store.set("baglam.theme", theme);
+  }, [theme]);
 
   useEffect(() => store.set("baglam.project", project ?? null), [project]);
 
@@ -122,11 +145,73 @@ export function App() {
   const pendingHere = project ? (projects.find((p) => p.key === project)?.pending ?? 0) : (overview?.pendingTotal ?? 0);
   const projectName = (key: string) => projects.find((p) => p.key === key)?.name ?? key.slice(0, 8);
 
+  const cycleTheme = () => setTheme((cur) => (cur === "system" ? "dark" : cur === "dark" ? "light" : "system"));
+  const openNewRecord = () => {
+    go("records");
+    setOpenAddSignal((n) => n + 1);
+  };
+  const jumpToRecord = (entry: Entry) => {
+    if (project && entry.project !== project) setProject(entry.project);
+    setRecordQuery(entry.title);
+    go("records");
+  };
+
+  // Global keyboard shortcuts: Cmd/Ctrl+K, ?, N, and Linear-style G + I/R/P/S.
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "k") {
+        ev.preventDefault();
+        setBriefOpen(false);
+        setShortcutsOpen(false);
+        setPaletteOpen((open) => !open);
+        return;
+      }
+      if (paletteOpen || briefOpen || shortcutsOpen || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      if (typingIn(ev.target)) return;
+
+      const now = Date.now();
+      const prev = chordRef.current;
+      if (prev && prev.key === "g" && now - prev.at < 800) {
+        chordRef.current = null;
+        const map: Record<string, Screen> = { i: "inbox", r: "records", p: "projects", s: "settings" };
+        const dest = map[ev.key.toLowerCase()];
+        if (dest) {
+          ev.preventDefault();
+          go(dest);
+          return;
+        }
+      }
+
+      if (ev.key === "g") {
+        chordRef.current = { key: "g", at: now };
+        return;
+      }
+      if (ev.key === "?") {
+        ev.preventDefault();
+        setShortcutsOpen(true);
+      } else if (ev.key === "n") {
+        ev.preventDefault();
+        openNewRecord();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [paletteOpen, briefOpen, shortcutsOpen, screen]);
+
   useEffect(() => {
     document.title = pendingHere ? `(${pendingHere}) Bağlam` : "Bağlam";
   }, [pendingHere]);
 
-  if (expired) return <main><p role="alert">{t("session.expired")}</p></main>;
+  if (expired) {
+    return (
+      <main class="expired-screen">
+        <div class="card expired-card">
+          <h1>Bağlam</h1>
+          <p role="alert">{t("session.expired")}</p>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <I18nProvider lang={lang}>
@@ -156,6 +241,7 @@ export function App() {
                   key={s}
                   href={`/${s === "inbox" ? "" : s}`}
                   class={screen === s ? "active" : ""}
+                  aria-label={t(`nav.${s}`)}
                   aria-current={screen === s ? "page" : undefined}
                   onClick={(e) => {
                     e.preventDefault();
@@ -170,7 +256,27 @@ export function App() {
                 </a>
               ))}
             </nav>
-            {overview && <div class="user muted small">{overview.user}</div>}
+            <div class="rail-foot">
+              <div class="rail-meta">
+                <span class="live-pill">
+                  <span class={`live-dot${offline ? " is-off" : ""}`} aria-hidden="true" />
+                  <span>{offline ? t("live.offline") : t("live.online")}</span>
+                </span>
+                <button
+                  type="button"
+                  class="icon-btn"
+                  title={t("cmd.cycleTheme", { next: t(`settings.theme.${theme === "system" ? "dark" : theme === "dark" ? "light" : "system"}`) })}
+                  aria-label={t("settings.theme.title")}
+                  onClick={cycleTheme}
+                >
+                  {theme === "light" ? "☀" : theme === "dark" ? "☾" : "◐"}
+                </button>
+              </div>
+              <div class="rail-meta">
+                {overview && <span class="user muted small">{overview.user}</span>}
+                {overview?.version && <span class="version-tag">v{overview.version}</span>}
+              </div>
+            </div>
           </aside>
 
           <main class="content">
@@ -188,6 +294,30 @@ export function App() {
                 </select>
               </label>
               {offline && <span class="offline">{t("live.offline")}</span>}
+              <div class="topbar-actions">
+                <button type="button" class="cmd-trigger" onClick={() => setPaletteOpen(true)}>
+                  <span>{t("cmd.trigger")}</span>
+                  <kbd>⌘K</kbd>
+                </button>
+                {project && (
+                  <button type="button" class="btn" title={t("brief.title")} aria-label={t("brief.button")} onClick={() => setBriefOpen(true)}>
+                    <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" style="vertical-align:-2px">
+                      <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z" fill="none" stroke="currentColor" stroke-width="1.8" />
+                      <circle cx="12" cy="12" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8" />
+                    </svg>
+                    <span class="topbar-brief-label" style="margin-left:0.4rem">{t("brief.button")}</span>
+                  </button>
+                )}
+                <button type="button" class="icon-btn" title={t("activity.title")} aria-label={t("activity.title")} onClick={() => setActivityOpen(true)}>
+                  <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8" />
+                    <path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                  </svg>
+                </button>
+                <button type="button" class="icon-btn" title={t("shortcuts.title")} aria-label={t("shortcuts.title")} onClick={() => setShortcutsOpen(true)}>
+                  ?
+                </button>
+              </div>
             </div>
 
             {screen === "inbox" && (
@@ -197,8 +327,36 @@ export function App() {
                 <Inbox api={api} project={project} refresh={refresh} onChanged={changed} />
               </>
             )}
-            {screen === "records" && <Records api={api} project={project} refresh={refresh} onChanged={changed} />}
-            {screen === "projects" && <Projects api={api} refresh={refresh} onChanged={changed} />}
+            {screen === "records" && (
+              <Records
+                api={api}
+                project={project}
+                projects={projects}
+                refresh={refresh}
+                onChanged={changed}
+                initialQuery={recordQuery}
+                onConsumedQuery={() => setRecordQuery(undefined)}
+                openAddSignal={openAddSignal}
+                onConsumedAdd={() => setOpenAddSignal(0)}
+                onOpenBrief={() => setBriefOpen(true)}
+                onOpenInbox={() => go("inbox")}
+              />
+            )}
+            {screen === "projects" && (
+              <Projects
+                api={api}
+                refresh={refresh}
+                onChanged={changed}
+                onOpen={(key) => {
+                  setProject(key);
+                  go("records");
+                }}
+                onOpenBrief={(key) => {
+                  setProject(key);
+                  setBriefOpen(true);
+                }}
+              />
+            )}
             {screen === "settings" && (
               <Settings
                 api={api}
@@ -207,12 +365,48 @@ export function App() {
                 tools={overview?.tools ?? []}
                 lang={lang}
                 onLang={setLang}
+                theme={theme}
+                onTheme={setTheme}
                 onChanged={changed}
                 refresh={refresh}
               />
             )}
           </main>
         </div>
+
+        {paletteOpen && (
+          <CommandPalette
+            api={api}
+            project={project}
+            projects={projects}
+            theme={theme}
+            onClose={() => setPaletteOpen(false)}
+            onNavigate={go}
+            onSelectProject={setProject}
+            onJumpRecord={jumpToRecord}
+            onNewRecord={openNewRecord}
+            onOpenBrief={() => setBriefOpen(true)}
+            onOpenActivity={() => setActivityOpen(true)}
+            onOpenShortcuts={() => setShortcutsOpen(true)}
+            onCycleTheme={cycleTheme}
+            onToggleLang={() => setLang((cur) => (cur === "en" ? "tr" : "en"))}
+          />
+        )}
+        {briefOpen && <BriefModal api={api} project={project} onClose={() => setBriefOpen(false)} />}
+        {activityOpen && (
+          <ActivityModal
+            api={api}
+            project={project}
+            projectName={projectName}
+            onJump={(ev) => {
+              setProject(ev.project);
+              setRecordQuery(ev.title);
+              go("records");
+            }}
+            onClose={() => setActivityOpen(false)}
+          />
+        )}
+        {shortcutsOpen && <ShortcutsModal onClose={() => setShortcutsOpen(false)} />}
       </ToastProvider>
     </I18nProvider>
   );

@@ -4,6 +4,24 @@ All notable changes to Bağlam. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-25
+
+### Added
+- **Command Palette (`⌘K` / `Ctrl+K`) & global shortcuts (`?`, `N`, `/`, `G` + `I/R/P/S`):** instant record search, project switching, screen navigation, theme cycling, and quick actions from anywhere in the panel.
+- **Live Agent Brief Preview & Memory Pulse:** inspect the exact token-budgeted MCP context brief any agent receives (`GET /api/brief`), monitor token budget usage, expiring records, active handoffs, jump straight to Inbox review, and filter Records by clickable kind breakdown pills, exact `#tag` pills, or one-click Reset filters.
+- **CLI parity commands:** `baglam brief [--agent id] [--copy]`, `baglam search <query>` (with Turkish character folding), `baglam log [--limit n] [--all-projects]`, `baglam retire <id>`, and `baglam list --kind --tag --agent`.
+- **Live Activity Log & Record Copy:** browse a chronological project/global audit feed in the panel (`GET /api/activity`, topbar clock icon & `⌘K`) with one-click jump to any record, copy any record as clean Markdown, and filter/preview briefs straight from Projects.
+- **Add & Replace records in the panel:** create approved records directly from the Records screen (with tags, target agents, optional expiry, secret checks and look-alike warnings), and supersede any approved record inline while preserving its full history.
+- **Panel backup & transfer:** export JSON backups or readable `CONTEXT.md` files, drag-and-drop JSON backups to merge them non-destructively, and optionally override secret-blocked items inline.
+- **Appearance switcher & UX polish:** manual Dark / Light / System theme control, live SSE status & version footer, skeleton shimmer loaders, `<kbd>` shortcut keycaps, clickable copy-to-clipboard record IDs, and direct project navigation.
+
+### Security
+- Update `cross-spawn` (>=7.1.2) and `hono` (>=4.13.28) to resolve production dependency advisories, enforce patched `cross-spawn` (>=7.1.1) in package smoke tests, and audit production dependencies in CI.
+
+### Fixed
+- Keep handoffs separate across detached Git worktrees, scope project review and resume prompts properly, preserve trust rules when rekeying projects, and restore the previous Claude Code MCP config if replacement fails.
+- Update repository URLs to `mehmetkoyunco/baglam`.
+
 ## [1.0.6] - 2026-11-29
 
 ### Fixed
